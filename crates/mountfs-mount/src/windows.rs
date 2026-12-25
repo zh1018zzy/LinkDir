@@ -1,0 +1,421 @@
+//! Windows WinFsp 文件系统实现。
+//!
+//! WinFsp 会在任意线程回调，因此文件上下文只能通过共享引用访问。
+//! 路径等可变状态放在 Mutex 里；真正的远程 IO 通过 Tokio Handle 阻塞等待。
+
+use std::sync::{Arc, Mutex};
+
+use mountfs_core::{CoreError, RemoteShare};
+use mountfs_proto::{DirEntry, ErrorCode};
+use tokio::runtime::Handle;
+use winfsp::filesystem::{
+    DirBuffer, DirInfo, DirMarker, FileInfo, FileSecurity, FileSystemContext, OpenFileInfo,
+    VolumeInfo, WideNameInfo,
+};
+use winfsp::host::{FileSystemHost, VolumeParams};
+use winfsp::{FspError, FspInit, U16CStr};
+
+use crate::MountError;
+
+const FILE_ATTRIBUTE_DIRECTORY: u32 = 0x0000_0010;
+const FILE_ATTRIBUTE_NORMAL: u32 = 0x0000_0080;
+const FILE_DIRECTORY_FILE: u32 = 0x0000_0001;
+const FSP_CLEANUP_DELETE: u32 = 0x0000_0001;
+
+const STATUS_OBJECT_NAME_NOT_FOUND: i32 = 0xC000_0034u32 as i32;
+const STATUS_DIRECTORY_NOT_EMPTY: i32 = 0xC000_0101u32 as i32;
+const STATUS_UNEXPECTED_IO_ERROR: i32 = 0xC000_00E9u32 as i32;
+const STATUS_OBJECT_NAME_COLLISION: i32 = 0xC000_0035u32 as i32;
+const STATUS_FILE_IS_A_DIRECTORY: i32 = 0xC000_00BAu32 as i32;
+const STATUS_NOT_A_DIRECTORY: i32 = 0xC000_0103u32 as i32;
+const STATUS_ACCESS_DENIED: i32 = 0xC000_0022u32 as i32;
+const STATUS_INVALID_PARAMETER: i32 = 0xC000_000Du32 as i32;
+
+/// 已挂上的 Windows 盘符。
+pub struct WindowsMount {
+    host: FileSystemHost<MountFs>,
+    _init: FspInit,
+}
+
+impl Drop for WindowsMount {
+    fn drop(&mut self) {
+        self.host.stop();
+        self.host.unmount();
+    }
+}
+
+/// 启动 WinFsp 并挂载到指定盘符。
+pub fn mount_windows(
+    share: Arc<RemoteShare>,
+    mountpoint: &str,
+) -> Result<WindowsMount, MountError> {
+    let init = winfsp::winfsp_init()
+        .map_err(|err| MountError::Message(format!("无法初始化 WinFsp，请先安装 WinFsp：{err}")))?;
+
+    let mut params = VolumeParams::new();
+    params
+        .sector_size(512)
+        .sectors_per_allocation_unit(8)
+        .max_component_length(255)
+        .file_info_timeout(1000)
+        .case_sensitive_search(false)
+        .case_preserved_names(true)
+        .unicode_on_disk(true)
+        .persistent_acls(false)
+        .filesystem_name("MountFS");
+
+    let context = MountFs {
+        share,
+        runtime: Handle::current(),
+    };
+    let mut host: FileSystemHost<MountFs> = FileSystemHost::new(params, context)
+        .map_err(|err| MountError::Message(format!("创建文件系统失败: {err}")))?;
+    host.mount(mountpoint.to_string())
+        .map_err(|err| MountError::Message(format!("挂载 {mountpoint} 失败: {err}")))?;
+    host.start()
+        .map_err(|err| MountError::Message(format!("启动挂载服务失败: {err}")))?;
+    Ok(WindowsMount { host, _init: init })
+}
+
+struct MountFs {
+    share: Arc<RemoteShare>,
+    runtime: Handle,
+}
+
+/// 每个打开句柄一份上下文。路径在重命名后会更新。
+pub struct MountFile {
+    path: Mutex<String>,
+    is_dir: bool,
+    dir_buffer: DirBuffer,
+}
+
+impl MountFile {
+    fn new(path: String, is_dir: bool) -> Self {
+        Self {
+            path: Mutex::new(path),
+            is_dir,
+            dir_buffer: DirBuffer::new(),
+        }
+    }
+
+    fn path(&self) -> String {
+        self.path.lock().expect("path mutex").clone()
+    }
+}
+
+impl MountFs {
+    fn block_on<T>(
+        &self,
+        fut: impl std::future::Future<Output = mountfs_core::Result<T>>,
+    ) -> winfsp::Result<T> {
+        self.runtime.block_on(fut).map_err(to_fsp)
+    }
+
+    fn fill_from_entry(info: &mut FileInfo, entry: &DirEntry) {
+        info.file_attributes = if entry.is_dir {
+            FILE_ATTRIBUTE_DIRECTORY
+        } else {
+            FILE_ATTRIBUTE_NORMAL
+        };
+        info.reparse_tag = 0;
+        info.file_size = entry.size;
+        info.allocation_size = entry.size.div_ceil(4096) * 4096;
+        let ts = unix_ms_to_filetime(entry.modified_unix_ms);
+        info.creation_time = ts;
+        info.last_access_time = ts;
+        info.last_write_time = ts;
+        info.change_time = ts;
+        info.index_number = 0;
+        info.hard_links = 0;
+        info.ea_size = 0;
+    }
+}
+
+impl FileSystemContext for MountFs {
+    type FileContext = MountFile;
+
+    fn get_security_by_name(
+        &self,
+        file_name: &U16CStr,
+        _security_descriptor: Option<&mut [std::ffi::c_void]>,
+        _resolver: impl FnOnce(&U16CStr) -> Option<FileSecurity>,
+    ) -> winfsp::Result<FileSecurity> {
+        let path = win_path_to_rel(file_name);
+        let entry = self.block_on(self.share.stat(&path))?;
+        Ok(FileSecurity {
+            reparse: false,
+            sz_security_descriptor: 0,
+            attributes: if entry.is_dir {
+                FILE_ATTRIBUTE_DIRECTORY
+            } else {
+                FILE_ATTRIBUTE_NORMAL
+            },
+        })
+    }
+
+    fn open(
+        &self,
+        file_name: &U16CStr,
+        create_options: u32,
+        _granted_access: u32,
+        file_info: &mut OpenFileInfo,
+    ) -> winfsp::Result<Self::FileContext> {
+        let path = win_path_to_rel(file_name);
+        let entry = self.block_on(self.share.stat(&path))?;
+        if create_options & FILE_DIRECTORY_FILE != 0 && !entry.is_dir {
+            return Err(FspError::NTSTATUS(STATUS_NOT_A_DIRECTORY));
+        }
+        Self::fill_from_entry(file_info.as_mut(), &entry);
+        Ok(MountFile::new(path, entry.is_dir))
+    }
+
+    fn close(&self, _context: Self::FileContext) {}
+
+    fn create(
+        &self,
+        file_name: &U16CStr,
+        create_options: u32,
+        _granted_access: u32,
+        _file_attributes: u32,
+        _security_descriptor: Option<&[std::ffi::c_void]>,
+        allocation_size: u64,
+        _extra_buffer: Option<&[u8]>,
+        _extra_buffer_is_reparse_point: bool,
+        file_info: &mut OpenFileInfo,
+    ) -> winfsp::Result<Self::FileContext> {
+        let path = win_path_to_rel(file_name);
+        let is_dir = create_options & FILE_DIRECTORY_FILE != 0;
+        if is_dir {
+            self.block_on(self.share.mkdir(&path))?;
+        } else {
+            self.block_on(self.share.create_file(&path))?;
+            if allocation_size > 0 {
+                self.block_on(self.share.truncate(&path, allocation_size))?;
+            }
+        }
+        let entry = self.block_on(self.share.stat(&path))?;
+        Self::fill_from_entry(file_info.as_mut(), &entry);
+        Ok(MountFile::new(path, is_dir))
+    }
+
+    fn get_file_info(
+        &self,
+        context: &Self::FileContext,
+        file_info: &mut FileInfo,
+    ) -> winfsp::Result<()> {
+        let entry = self.block_on(self.share.stat(&context.path()))?;
+        Self::fill_from_entry(file_info, &entry);
+        Ok(())
+    }
+
+    fn read(
+        &self,
+        context: &Self::FileContext,
+        buffer: &mut [u8],
+        offset: u64,
+    ) -> winfsp::Result<u32> {
+        if context.is_dir {
+            return Err(FspError::NTSTATUS(STATUS_FILE_IS_A_DIRECTORY));
+        }
+        let data = self.block_on(self.share.read_at(
+            &context.path(),
+            offset,
+            buffer.len() as u32,
+        ))?;
+        let n = data.len().min(buffer.len());
+        buffer[..n].copy_from_slice(&data[..n]);
+        Ok(n as u32)
+    }
+
+    fn write(
+        &self,
+        context: &Self::FileContext,
+        buffer: &[u8],
+        offset: u64,
+        write_to_eof: bool,
+        constrained_io: bool,
+        file_info: &mut FileInfo,
+    ) -> winfsp::Result<u32> {
+        if context.is_dir {
+            return Err(FspError::NTSTATUS(STATUS_FILE_IS_A_DIRECTORY));
+        }
+        let path = context.path();
+        let mut entry = self.block_on(self.share.stat(&path))?;
+        let offset = if write_to_eof { entry.size } else { offset };
+        let mut data = buffer;
+        if constrained_io {
+            if offset >= entry.size {
+                Self::fill_from_entry(file_info, &entry);
+                return Ok(0);
+            }
+            let max = (entry.size - offset) as usize;
+            if data.len() > max {
+                data = &data[..max];
+            }
+        }
+        if !constrained_io && offset > entry.size {
+            // 空洞写入前先把文件伸到 offset，中间填 0。
+            self.block_on(self.share.truncate(&path, offset))?;
+        }
+        let written = if data.is_empty() {
+            0
+        } else {
+            self.block_on(self.share.write_at(&path, offset, data))?
+        };
+        entry = self.block_on(self.share.stat(&path))?;
+        Self::fill_from_entry(file_info, &entry);
+        Ok(written)
+    }
+
+    fn overwrite(
+        &self,
+        context: &Self::FileContext,
+        _file_attributes: u32,
+        _replace_file_attributes: bool,
+        allocation_size: u64,
+        _extra_buffer: Option<&[u8]>,
+        file_info: &mut FileInfo,
+    ) -> winfsp::Result<()> {
+        let path = context.path();
+        self.block_on(self.share.truncate(&path, 0))?;
+        if allocation_size > 0 {
+            self.block_on(self.share.truncate(&path, allocation_size))?;
+        }
+        let entry = self.block_on(self.share.stat(&path))?;
+        Self::fill_from_entry(file_info, &entry);
+        Ok(())
+    }
+
+    fn set_file_size(
+        &self,
+        context: &Self::FileContext,
+        new_size: u64,
+        set_allocation_size: bool,
+        file_info: &mut FileInfo,
+    ) -> winfsp::Result<()> {
+        if set_allocation_size {
+            let entry = self.block_on(self.share.stat(&context.path()))?;
+            Self::fill_from_entry(file_info, &entry);
+            return Ok(());
+        }
+        let path = context.path();
+        self.block_on(self.share.truncate(&path, new_size))?;
+        let entry = self.block_on(self.share.stat(&path))?;
+        Self::fill_from_entry(file_info, &entry);
+        Ok(())
+    }
+
+    fn read_directory(
+        &self,
+        context: &Self::FileContext,
+        _pattern: Option<&U16CStr>,
+        marker: DirMarker,
+        buffer: &mut [u8],
+    ) -> winfsp::Result<u32> {
+        if let Ok(lock) = context.dir_buffer.acquire(marker.is_none(), None) {
+            let entries = self.block_on(self.share.list(&context.path()))?;
+            for entry in entries {
+                let mut info: DirInfo<255> = DirInfo::new();
+                info.set_name(&entry.name)
+                    .map_err(|_| FspError::NTSTATUS(STATUS_UNEXPECTED_IO_ERROR))?;
+                Self::fill_from_entry(info.file_info_mut(), &entry);
+                lock.write(&mut info)?;
+            }
+        }
+        Ok(context.dir_buffer.read(marker, buffer))
+    }
+
+    fn rename(
+        &self,
+        context: &Self::FileContext,
+        _file_name: &U16CStr,
+        new_file_name: &U16CStr,
+        replace_if_exists: bool,
+    ) -> winfsp::Result<()> {
+        let from = context.path();
+        let to = win_path_to_rel(new_file_name);
+        self.block_on(self.share.rename(&from, &to, replace_if_exists))?;
+        *context.path.lock().expect("path mutex") = to;
+        Ok(())
+    }
+
+    fn set_delete(
+        &self,
+        _context: &Self::FileContext,
+        _file_name: &U16CStr,
+        _delete_file: bool,
+    ) -> winfsp::Result<()> {
+        Ok(())
+    }
+
+    fn cleanup(&self, context: &Self::FileContext, _file_name: Option<&U16CStr>, flags: u32) {
+        if flags & FSP_CLEANUP_DELETE == 0 {
+            return;
+        }
+        let path = context.path();
+        if path.is_empty() {
+            return;
+        }
+        let _ = self.runtime.block_on(self.share.unlink(&path));
+    }
+
+    fn flush(
+        &self,
+        context: Option<&Self::FileContext>,
+        file_info: &mut FileInfo,
+    ) -> winfsp::Result<()> {
+        if let Some(context) = context {
+            let entry = self.block_on(self.share.stat(&context.path()))?;
+            Self::fill_from_entry(file_info, &entry);
+        }
+        Ok(())
+    }
+
+    fn get_volume_info(&self, out_volume_info: &mut VolumeInfo) -> winfsp::Result<()> {
+        out_volume_info.total_size = 1u64 << 40;
+        out_volume_info.free_size = 1u64 << 39;
+        out_volume_info.set_volume_label(&self.share.share_name);
+        Ok(())
+    }
+
+    fn set_basic_info(
+        &self,
+        context: &Self::FileContext,
+        _file_attributes: u32,
+        _creation_time: u64,
+        _last_access_time: u64,
+        _last_write_time: u64,
+        _last_change_time: u64,
+        file_info: &mut FileInfo,
+    ) -> winfsp::Result<()> {
+        let entry = self.block_on(self.share.stat(&context.path()))?;
+        Self::fill_from_entry(file_info, &entry);
+        Ok(())
+    }
+}
+
+fn win_path_to_rel(file_name: &U16CStr) -> String {
+    file_name
+        .to_string_lossy()
+        .replace('\\', "/")
+        .trim_matches('/')
+        .to_string()
+}
+
+fn unix_ms_to_filetime(unix_ms: u64) -> u64 {
+    const EPOCH_DIFF_MS: u64 = 11_644_473_600_000;
+    unix_ms.saturating_add(EPOCH_DIFF_MS).saturating_mul(10_000)
+}
+
+fn to_fsp(err: CoreError) -> FspError {
+    FspError::NTSTATUS(match err.code() {
+        ErrorCode::NotFound => STATUS_OBJECT_NAME_NOT_FOUND,
+        ErrorCode::NotEmpty => STATUS_DIRECTORY_NOT_EMPTY,
+        ErrorCode::AlreadyExists => STATUS_OBJECT_NAME_COLLISION,
+        ErrorCode::IsADirectory => STATUS_FILE_IS_A_DIRECTORY,
+        ErrorCode::NotADirectory => STATUS_NOT_A_DIRECTORY,
+        ErrorCode::Unauthorized => STATUS_ACCESS_DENIED,
+        ErrorCode::InvalidPath | ErrorCode::InvalidRequest => STATUS_INVALID_PARAMETER,
+        ErrorCode::UnsupportedVersion | ErrorCode::Io => STATUS_UNEXPECTED_IO_ERROR,
+    })
+}
