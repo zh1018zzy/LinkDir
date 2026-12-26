@@ -21,17 +21,26 @@
 
 ## 编译
 
-```bash
-cargo build --release
+先进入项目根目录。`cargo` 会读取这里的 `Cargo.toml`，在其他目录直接执行会找不到项目。
+
+Windows 普通 PowerShell 里，先生成一次本机编译配置：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\setup-windows.ps1
 ```
+
+然后再编译或测试：
+
+```powershell
+cargo build --release
+cargo test --workspace
+```
+
+`cargo test --workspace` 也必须在项目根目录执行。
 
 可执行文件在 `target/release/mountfs`。
 
-Windows 若提示找不到 `libclang.dll`：
-
-```powershell
-$env:LIBCLANG_PATH = "C:\Program Files\LLVM\bin"
-```
+如果跳过配置脚本，常见报错是找不到 `libclang.dll`，或 `fatal error: 'excpt.h' file not found`。这是因为 clang 需要 LLVM，以及 MSVC / Windows SDK 的头文件和库路径。
 
 ## 本机试用
 

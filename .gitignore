@@ -1,4 +1,7 @@
 /target
+**/target
+**/node_modules
+**/dist
 **/*.rs.bk
 .idea/
 .vscode/
@@ -7,3 +10,4 @@
 Thumbs.db
 /tmp-share
 /tmp-client
+/.cargo/config.toml
