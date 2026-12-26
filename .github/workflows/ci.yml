@@ -1,0 +1,116 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+
+jobs:
+  build:
+    name: ${{ matrix.label }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            label: Windows x86_64
+            platform: windows-x86_64
+          - os: ubuntu-22.04
+            label: Linux x86_64
+            platform: linux-x86_64
+          - os: macos-latest
+            label: macOS Apple Silicon
+            platform: macos-aarch64
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential \
+            curl \
+            file \
+            fuse3 \
+            libfuse2 \
+            libssl-dev \
+            libwebkit2gtk-4.1-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            pkg-config \
+            xdg-utils
+
+      - name: Install LLVM for Windows bindgen
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $libclang = "C:\Program Files\LLVM\bin\libclang.dll"
+          if (-not (Test-Path $libclang)) {
+            choco install llvm -y --no-progress
+          }
+          if (-not (Test-Path $libclang)) {
+            throw "libclang.dll not found after LLVM setup"
+          }
+
+      - name: Generate Windows cargo config
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: powershell -ExecutionPolicy Bypass -File .\scripts\setup-windows.ps1
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> target"
+
+      - name: Install frontend dependencies
+        working-directory: apps/desktop
+        run: npm ci
+
+      - name: Build frontend
+        working-directory: apps/desktop
+        run: npm run build
+
+      - name: Test workspace
+        run: cargo test --workspace --locked
+
+      - name: Build CLI
+        run: cargo build --release --locked -p linkdisk-cli
+
+      - name: Build desktop bundles
+        working-directory: apps/desktop
+        env:
+          APPLE_SIGNING_IDENTITY: ${{ runner.os == 'macOS' && '-' || '' }}
+        run: npm run tauri -- build
+
+      - name: Collect artifacts
+        shell: bash
+        env:
+          ARTIFACT_PLATFORM: ${{ matrix.platform }}
+        run: bash ./scripts/collect-artifacts.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linkdisk-${{ matrix.platform }}
+          path: dist-artifacts/*
+          if-no-files-found: error

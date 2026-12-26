@@ -6,6 +6,11 @@ Share a folder you can mount anywhere.
 
 当前可以在局域网通过 TLS 连接，也可以把加密邀请码发给其他网络上的设备。Windows 能把共享挂成盘符；macOS / Linux 挂载走 FUSE。桌面客户端在 Windows 上挂盘符，在 macOS / Linux 上挂到文件夹。
 
+日常安装、互挂、邀请码选择和排错见使用手册：
+
+- 中文：[docs/user-guide.md](docs/user-guide.md)
+- English: [docs/user-guide.en.md](docs/user-guide.en.md)
+
 ## 能做什么
 
 - `linkdisk share <目录>`：把本机目录共享出去，打印邀请码
@@ -24,6 +29,14 @@ Share a folder you can mount anywhere.
 - Windows 挂载需要 [WinFsp](https://winfsp.dev/)。WinFsp - Windows File System Proxy, Copyright (C) Bill Zissimopoulos，仓库：https://github.com/winfsp/winfsp
 - macOS / Linux 挂载需要系统已安装 FUSE（macOS 可用 macFUSE）
 - 从源码编译 Windows 挂载功能时需要 LLVM/`libclang`，并设置 `LIBCLANG_PATH`
+
+## 在线编译
+
+GitHub Actions 会在 `main` 推送和 Pull Request 上测试，并编译 Windows、Linux、macOS 的命令行程序和桌面安装包。打开仓库的 Actions 页面，进入对应的 CI 运行记录即可下载产物。
+
+打 `v*` 标签后，Release 工作流会再编译一遍，并把安装包发布到 GitHub Releases。也可以在 Actions 里手动运行 Release 工作流，只生成产物、不创建 Release。
+
+当前在线包未做 Windows / macOS 代码签名。Windows 可能出现 SmartScreen 提示，macOS 需要在“隐私与安全性”里允许打开。
 
 ## 编译
 
@@ -67,66 +80,20 @@ npm run tauri -- build
 
 ## 本机试用
 
-共享端：
+完整步骤见 [使用手册](docs/user-guide.md)。开发时可以这样快速确认共享是否起来：
 
 ```bash
 cargo run -p linkdisk-cli -- share ./demo-share
 ```
 
-终端会打印跨网络邀请码，以及局域网地址。跨网络邀请码类似：
-
-```text
-iroh:endpoint...#a1b2c3...
-```
-
-访问端可以继续用命令行：
+另开一个终端，用打印出来的邀请码访问：
 
 ```bash
-cargo run -p linkdisk-cli -- ls "iroh:endpoint...#a1b2c3..."
-cargo run -p linkdisk-cli -- put "邀请码" ./notes.txt notes.txt
-cargo run -p linkdisk-cli -- cat "邀请码" notes.txt
-```
-
-同一局域网里使用 `192.168.1.8:17420#token#fingerprint` 这种地址。最后一段是共享端证书指纹，用来确认连上的是邀请码对应的那台机器。
-
-也可以直接挂成盘符或目录，然后打开使用：
-
-```bash
-# Windows
+cargo run -p linkdisk-cli -- ls "邀请码"
 cargo run -p linkdisk-cli -- mount "邀请码" M:
-
-# macOS / Linux
-mkdir -p ~/mnt/linkdisk
-cargo run -p linkdisk-cli -- mount "邀请码" ~/mnt/linkdisk
 ```
 
-本机自测可把局域网地址换成 `127.0.0.1`。按 Ctrl+C 卸载。
-
-也可以打开 LinkDisk 桌面窗口：一边选择文件夹并开始共享，另一边粘贴邀请码后挂载。Windows 挂到空闲盘符，macOS / Linux 挂到文件夹。关闭窗口不会停止共享或卸载，需要从托盘退出。
-
-本机自测时，共享和挂载可以在同一个桌面窗口里完成。若挂载后资源管理器或整个桌面卡住，先结束 LinkDisk 进程；当前版本已把挂载回调放到独立运行时，避免再把系统拖死。
-
-跨网络连接默认会尝试打洞；打不通时走公共中继。两端都需要能访问外网。公司网络若拦截 UDP，连接可能变慢或失败，这时可改用局域网邀请码，或先确认防火墙已放行本程序。
-
-## 命令
-
-| 命令 | 说明 |
-| --- | --- |
-| `share <目录>` | 启动共享服务 |
-| `mount <邀请码> [位置]` | Windows 挂到盘符，macOS / Linux 挂到目录 |
-| `ls <邀请码> [路径]` | 列目录 |
-| `stat <邀请码> <路径>` | 查看文件信息 |
-| `cat <邀请码> <路径>` | 输出文件内容 |
-| `get <邀请码> <远程路径> [本地路径]` | 下载文件 |
-| `put <邀请码> <本地路径> [远程路径]` | 上传并覆盖远程文件 |
-| `mkdir <邀请码> <路径>` | 创建目录 |
-| `rm <邀请码> <路径>` | 删除到共享端回收站 |
-| `trash <邀请码>` | 列出共享端回收站 |
-| `restore <邀请码> <编号>` | 把回收站中的一项还原到原来的路径 |
-| `empty-trash <邀请码>` | 清空共享端回收站 |
-| `mv <邀请码> <源> <目标>` | 重命名或移动 |
-
-邀请码也可以放在环境变量 `LINKDISK_INVITE` 里。
+Linux / macOS 把最后一条换成挂载目录，例如 `~/mnt/linkdisk`。本机自测可用 `127.0.0.1` 邀请码；发给其他设备时不要用这个地址。
 
 ## 许可证
 
