@@ -1,11 +1,9 @@
 //! MountFS 桌面端：共享、挂载、托盘常驻。
 
-use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use mountfs_core::net::local_ipv4_addrs;
-use mountfs_core::{generate_token, serve_on, Invite, RemoteShare, ShareConfig};
+use mountfs_core::{generate_token, Invite, RemoteShare, ShareConfig, ShareRuntime};
 use mountfs_mount::{mount_share, MountHandle};
 use mountfs_proto::DEFAULT_PORT;
 use serde::Serialize;
@@ -13,13 +11,12 @@ use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager, WindowEvent};
 use tokio::sync::Mutex;
-use tokio::task::JoinHandle;
 
-/// 当前共享会话。停止时中止监听任务。
+/// 当前共享会话。停止时关闭局域网和跨网监听。
 struct ShareSession {
     path: String,
     invites: Vec<String>,
-    task: JoinHandle<mountfs_core::Result<()>>,
+    runtime: ShareRuntime,
 }
 
 /// 当前挂载会话。
@@ -111,24 +108,17 @@ async fn start_share(path: String, state: tauri::State<'_, AppState>) -> Result<
 
     let token = generate_token();
     let port = pick_share_port().await?;
-    let config = ShareConfig::new(folder, token.clone(), port).map_err(|err| err.to_string())?;
+    let config = ShareConfig::new(folder, token, port).map_err(|err| err.to_string())?;
     let share_path = config.root.display().to_string();
-    let (addr, task) = serve_on(config).await.map_err(|err| err.to_string())?;
-    let invites = local_ipv4_addrs()
-        .into_iter()
-        .map(|ip| {
-            Invite {
-                addr: SocketAddr::from((ip, addr.port())),
-                token: token.clone(),
-            }
-            .encode()
-        })
-        .collect();
+    let runtime = ShareRuntime::start(config)
+        .await
+        .map_err(|err| err.to_string())?;
+    let invites = runtime.invites().to_vec();
 
     inner.share = Some(ShareSession {
         path: share_path,
         invites,
-        task,
+        runtime,
     });
     drop(inner);
     get_status(state).await
@@ -137,10 +127,11 @@ async fn start_share(path: String, state: tauri::State<'_, AppState>) -> Result<
 #[tauri::command]
 async fn stop_share(state: tauri::State<'_, AppState>) -> Result<AppStatus, String> {
     let mut inner = state.inner.lock().await;
-    if let Some(session) = inner.share.take() {
-        session.task.abort();
-    }
+    let session = inner.share.take();
     drop(inner);
+    if let Some(session) = session {
+        session.runtime.stop().await;
+    }
     get_status(state).await
 }
 
@@ -168,10 +159,11 @@ async fn mount_invite(
     let mountpoint = normalize_mountpoint(&mountpoint);
     // 挂载会同步等待 WinFsp，放到阻塞线程，避免卡住界面命令队列。
     let mountpoint_for_task = mountpoint.clone();
-    let handle = tokio::task::spawn_blocking(move || mount_share(Arc::new(share), &mountpoint_for_task))
-        .await
-        .map_err(|err| format!("挂载任务失败: {err}"))?
-        .map_err(|err| err.to_string())?;
+    let handle =
+        tokio::task::spawn_blocking(move || mount_share(Arc::new(share), &mountpoint_for_task))
+            .await
+            .map_err(|err| format!("挂载任务失败: {err}"))?
+            .map_err(|err| err.to_string())?;
 
     let mut inner = state.inner.lock().await;
     if inner.mount.is_some() {
@@ -219,7 +211,10 @@ async fn unmount_drive(state: tauri::State<'_, AppState>) -> Result<AppStatus, S
 
 async fn pick_share_port() -> Result<u16, String> {
     for port in DEFAULT_PORT..DEFAULT_PORT + 20 {
-        if tokio::net::TcpListener::bind(("0.0.0.0", port)).await.is_ok() {
+        if tokio::net::TcpListener::bind(("0.0.0.0", port))
+            .await
+            .is_ok()
+        {
             return Ok(port);
         }
     }
@@ -303,8 +298,10 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
                 tauri::async_runtime::spawn(async move {
                     if let Some(state) = app.try_state::<AppState>() {
                         let mut inner = state.inner.lock().await;
-                        if let Some(session) = inner.share.take() {
-                            session.task.abort();
+                        let session = inner.share.take();
+                        drop(inner);
+                        if let Some(session) = session {
+                            session.runtime.stop().await;
                         }
                     }
                 });
@@ -317,7 +314,8 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
                         let session = inner.mount.take();
                         drop(inner);
                         if let Some(session) = session {
-                            let _ = tokio::task::spawn_blocking(move || session.handle.unmount()).await;
+                            let _ =
+                                tokio::task::spawn_blocking(move || session.handle.unmount()).await;
                         }
                     }
                 });
@@ -374,7 +372,7 @@ pub fn run() {
                     tauri::async_runtime::block_on(async {
                         let mut inner = state.inner.lock().await;
                         if let Some(session) = inner.share.take() {
-                            session.task.abort();
+                            session.runtime.stop().await;
                         }
                         if let Some(session) = inner.mount.take() {
                             session.handle.unmount();

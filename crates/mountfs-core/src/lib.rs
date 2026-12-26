@@ -7,10 +7,14 @@ pub mod invite;
 pub mod net;
 pub mod path;
 pub mod remote;
+pub mod runtime;
 pub mod server;
+mod transport;
+mod wan;
 
 pub use client::Client;
 pub use error::{CoreError, Result};
-pub use invite::{generate_token, Invite};
+pub use invite::{generate_token, Invite, InviteTarget};
 pub use remote::RemoteShare;
+pub use runtime::ShareRuntime;
 pub use server::{serve, serve_on, ShareConfig};

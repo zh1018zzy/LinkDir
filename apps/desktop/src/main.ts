@@ -78,7 +78,7 @@ function render(status: AppStatus) {
       <section class="grid">
         <article class="card">
           <h2>共享本机文件夹</h2>
-          <p class="hint">文件留在这台电脑，其他设备用邀请码访问。</p>
+          <p class="hint">文件留在这台电脑。第一个邀请码走加密跨网连接，下面的地址用于局域网。</p>
           <input id="share-path" placeholder="选择或粘贴要共享的文件夹路径" value="${state.folder || status.share.path || ""}" ${status.share.active ? "disabled" : ""} />
           <div class="row">
             <button class="secondary" id="pick-folder" ${status.share.active ? "disabled" : ""}>选择文件夹</button>
@@ -94,7 +94,7 @@ function render(status: AppStatus) {
         <article class="card">
           <h2>连接其他设备</h2>
           <p class="hint">粘贴对方给你的邀请码，然后挂到一个空闲盘符。</p>
-          <input id="invite-input" placeholder="例如 192.168.1.8:17420#邀请码" value="${state.invite}" />
+          <input id="invite-input" placeholder="粘贴对方的邀请码" value="${state.invite}" />
           <select id="drive-select">${driveOptions}</select>
           <div class="row">
             ${

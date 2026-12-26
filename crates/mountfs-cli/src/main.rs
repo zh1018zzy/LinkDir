@@ -1,13 +1,11 @@
 //! MountFS 命令行：共享目录、用邀请码访问远程文件，以及挂载成本地盘符。
 
-use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::{bail, Context, Result};
 use clap::{Parser, Subcommand};
-use mountfs_core::net::local_ipv4_addrs;
-use mountfs_core::{generate_token, serve, Client, Invite, RemoteShare, ShareConfig};
+use mountfs_core::{generate_token, Client, Invite, RemoteShare, ShareConfig, ShareRuntime};
 use mountfs_mount::mount_share;
 use mountfs_proto::DEFAULT_PORT;
 use tracing_subscriber::EnvFilter;
@@ -199,7 +197,7 @@ async fn mount_remote(raw: &str, mountpoint: &str) -> Result<()> {
     let handle = mount_share(Arc::new(share), &mountpoint)
         .map_err(|err| anyhow::anyhow!(err.to_string()))?;
     println!("已挂载到 {mountpoint}");
-    println!("可在资源管理器中打开该盘符。按 Ctrl+C 卸载。");
+    println!("现在可以像本地目录一样打开它。按 Ctrl+C 卸载。");
     tokio::signal::ctrl_c().await?;
     handle.unmount();
     println!("已卸载 {mountpoint}");
@@ -222,19 +220,31 @@ async fn share(path: PathBuf, port: u16, token: Option<String>) -> Result<()> {
         bail!("目录不存在: {}", path.display());
     }
     let token = token.unwrap_or_else(generate_token);
-    let config = ShareConfig::new(path, token.clone(), port)?;
+    let config = ShareConfig::new(path, token, port)?;
+    let runtime = ShareRuntime::start(config.clone())
+        .await
+        .context("无法启动共享")?;
     println!("共享目录: {}", config.root.display());
-    println!("监听端口: {port}");
-    println!("其他设备请使用下面任一邀请码：");
-    for ip in local_ipv4_addrs() {
-        let invite = Invite {
-            addr: SocketAddr::from((ip, port)),
-            token: token.clone(),
-        };
-        println!("  {}", invite.encode());
+    println!("监听端口: {}", runtime.tcp_addr().port());
+    if runtime.wan_ready() {
+        println!("跨网络邀请码（加密，可发给其他网络的设备）：");
+        if let Some(invite) = runtime.invites().first() {
+            println!("  {invite}");
+        }
+        println!("局域网邀请码：");
+        for invite in runtime.invites().iter().skip(1) {
+            println!("  {invite}");
+        }
+    } else {
+        println!("其他设备请使用下面任一邀请码：");
+        for invite in runtime.invites() {
+            println!("  {invite}");
+        }
     }
     println!("按 Ctrl+C 停止共享。");
-    serve(config).await?;
+    tokio::signal::ctrl_c().await?;
+    runtime.stop().await;
+    println!("已停止共享。");
     Ok(())
 }
 
@@ -242,5 +252,5 @@ async fn connect(raw: &str) -> Result<Client> {
     let invite = Invite::parse(raw)?;
     Client::connect(&invite)
         .await
-        .with_context(|| format!("无法连接 {}", invite.addr))
+        .with_context(|| format!("无法连接 {}", invite.encode()))
 }

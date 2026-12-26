@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use mountfs_proto::{read_frame, write_frame, Envelope, ErrorCode, Message, PROTOCOL_VERSION};
+use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::{TcpListener, TcpStream};
 use tracing::{info, warn};
 
@@ -10,6 +11,7 @@ use crate::error::{CoreError, Result};
 use crate::fsops;
 use crate::invite::tokens_equal;
 use crate::path::normalize_rel_path;
+use crate::transport::SessionStream;
 
 /// 共享服务配置。
 #[derive(Debug, Clone)]
@@ -53,7 +55,7 @@ pub async fn serve(config: ShareConfig) -> Result<()> {
         let (stream, peer) = listener.accept().await?;
         let config = Arc::clone(&config);
         tokio::spawn(async move {
-            if let Err(err) = handle_client(stream, config).await {
+            if let Err(err) = handle_tcp_client(stream, config).await {
                 warn!("客户端 {peer} 结束: {err}");
             }
         });
@@ -72,7 +74,7 @@ pub async fn serve_on(
             let (stream, peer) = listener.accept().await?;
             let config = Arc::clone(&config);
             tokio::spawn(async move {
-                if let Err(err) = handle_client(stream, config).await {
+                if let Err(err) = handle_tcp_client(stream, config).await {
                     warn!("客户端 {peer} 结束: {err}");
                 }
             });
@@ -81,8 +83,14 @@ pub async fn serve_on(
     Ok((local, handle))
 }
 
-async fn handle_client(mut stream: TcpStream, config: Arc<ShareConfig>) -> Result<()> {
-    stream.set_nodelay(true)?;
+async fn handle_tcp_client(stream: TcpStream, config: Arc<ShareConfig>) -> Result<()> {
+    handle_client(SessionStream::tcp(stream)?, config).await
+}
+
+pub(crate) async fn handle_client<S>(mut stream: S, config: Arc<ShareConfig>) -> Result<()>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
     let (hello, _) = read_frame(&mut stream).await?;
     match hello.body {
         Message::Hello { version, token } => {
@@ -142,12 +150,10 @@ async fn handle_client(mut stream: TcpStream, config: Arc<ShareConfig>) -> Resul
     }
 }
 
-async fn dispatch(
-    stream: &mut TcpStream,
-    root: &Path,
-    request: Envelope,
-    payload: Vec<u8>,
-) -> Result<()> {
+async fn dispatch<S>(stream: &mut S, root: &Path, request: Envelope, payload: Vec<u8>) -> Result<()>
+where
+    S: AsyncWrite + Unpin,
+{
     let id = request.id;
     let root = root.to_path_buf();
     let result = tokio::task::spawn_blocking(move || handle_fs(&root, request.body, payload))
@@ -236,7 +242,10 @@ fn handle_fs(root: &Path, body: Message, payload: Vec<u8>) -> Result<(Message, V
     }
 }
 
-async fn reply_err(stream: &mut TcpStream, id: u64, code: ErrorCode, message: &str) -> Result<()> {
+async fn reply_err<S>(stream: &mut S, id: u64, code: ErrorCode, message: &str) -> Result<()>
+where
+    S: AsyncWrite + Unpin,
+{
     write_frame(
         stream,
         &Envelope {

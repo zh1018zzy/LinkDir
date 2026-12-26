@@ -8,19 +8,26 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 
 use crate::error::{CoreError, Result};
-use crate::invite::Invite;
+use crate::invite::{Invite, InviteTarget};
+use crate::transport::SessionStream;
+use crate::wan::connect_wan;
 
 /// 已完成握手的客户端连接。
 pub struct Client {
-    stream: TcpStream,
+    stream: SessionStream,
     next_id: u64,
     pub share_name: String,
 }
 
 impl Client {
     pub async fn connect(invite: &Invite) -> Result<Self> {
-        let mut stream = TcpStream::connect(invite.addr).await?;
-        stream.set_nodelay(true)?;
+        let mut stream = match &invite.target {
+            InviteTarget::Tcp(addr) => {
+                let tcp = TcpStream::connect(addr).await?;
+                SessionStream::tcp(tcp)?
+            }
+            InviteTarget::Wan { ticket } => connect_wan(ticket).await?,
+        };
         write_frame(
             &mut stream,
             &Envelope {

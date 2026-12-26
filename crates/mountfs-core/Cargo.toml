@@ -10,6 +10,8 @@ description = "MountFS 共享服务与客户端"
 [dependencies]
 hex.workspace = true
 if-addrs = "0.13"
+iroh = "1.7"
+iroh-tickets = "1"
 mountfs-proto.workspace = true
 rand.workspace = true
 thiserror.workspace = true

@@ -1,8 +1,8 @@
 # MountFS
 
-开源的个人文件共享盘：一台设备共享本地目录，其他设备通过局域网把它挂成类似本地盘来用。文件始终留在共享端，不先同步再打开。
+开源的个人文件共享盘：一台设备共享本地目录，其他设备把它挂成类似本地盘来用。文件始终留在共享端，不先同步再打开。
 
-当前阶段是 **Phase 1**：局域网共享、命令行访问、Windows 盘符挂载，以及带托盘的桌面客户端和安装包。跨公网穿透和手机端会在后面继续做。
+当前可以在局域网直接连接，也可以把加密邀请码发给其他网络上的设备。Windows 能把共享挂成盘符。
 
 ## 能做什么
 
@@ -12,10 +12,11 @@
 - 桌面客户端：选择文件夹共享、复制邀请码、挂载/卸载盘符；关闭窗口后留在托盘
 - 删除进入共享端回收站，避免误删直接消失
 - 路径被限制在共享根目录内，不能用 `..` 逃出共享范围
+- 跨网络连接使用加密通道；中继只能转发密文，看不到文件内容
 
 ## 环境
 
-- Rust stable
+- Rust 1.91 或更新版本
 - Windows 需要 Visual Studio C++ 生成工具（或等价的 MSVC 链接器）
 - Windows 挂载需要 [WinFsp](https://winfsp.dev/)
 - 从源码编译挂载功能时需要 LLVM/`libclang`，并设置 `LIBCLANG_PATH`
@@ -37,7 +38,7 @@ cargo build --release
 cargo test --workspace
 ```
 
-`cargo test --workspace` 也必须在项目根目录执行。
+`cargo test --workspace` 也必须在项目根目录执行。跨网测试会访问公共中继。
 
 可执行文件在 `target/release/mountfs`。
 
@@ -56,7 +57,7 @@ cd apps\desktop
 npm run tauri -- build
 ```
 
-安装包在 `target/release/bundle/nsis/`。安装时如果本机还没有 WinFsp，会静默安装捆绑的驱动，并放行 `17420-17440` 端口。启动程序时会从 WinFsp 安装目录加载 `winfsp-x64.dll`，不需要把该目录加入 PATH。
+安装包在 `target/release/bundle/nsis/`。安装时如果本机还没有 WinFsp，会静默安装捆绑的驱动，并放行 `17420-17440` 端口，同时按程序放行跨网打洞所需的入站连接。启动程序时会从 WinFsp 安装目录加载 `winfsp-x64.dll`，不需要把该目录加入 PATH。
 
 如果跳过配置脚本，常见报错是找不到 `libclang.dll`，或 `fatal error: 'excpt.h' file not found`。这是因为 clang 需要 LLVM，以及 MSVC / Windows SDK 的头文件和库路径。
 
@@ -68,31 +69,35 @@ npm run tauri -- build
 cargo run -p mountfs-cli -- share ./demo-share
 ```
 
-终端会打印类似：
+终端会打印跨网络邀请码，以及局域网地址。跨网络邀请码类似：
 
 ```text
-邀请码: 192.168.1.8:17420#a1b2c3...
+iroh:endpoint...#a1b2c3...
 ```
 
 访问端可以继续用命令行：
 
 ```bash
-cargo run -p mountfs-cli -- ls "192.168.1.8:17420#a1b2c3..."
+cargo run -p mountfs-cli -- ls "iroh:endpoint...#a1b2c3..."
 cargo run -p mountfs-cli -- put "邀请码" ./notes.txt notes.txt
 cargo run -p mountfs-cli -- cat "邀请码" notes.txt
 ```
 
+同一局域网里也可以继续使用 `192.168.1.8:17420#...` 这种地址。
+
 也可以直接挂成盘符，然后用资源管理器打开：
 
 ```bash
-cargo run -p mountfs-cli -- mount "192.168.1.8:17420#a1b2c3..." M:
+cargo run -p mountfs-cli -- mount "邀请码" M:
 ```
 
-本机自测可把地址换成 `127.0.0.1`。按 Ctrl+C 卸载。
+本机自测可把局域网地址换成 `127.0.0.1`。按 Ctrl+C 卸载。
 
 也可以打开 MountFS 桌面窗口：一边选择文件夹并开始共享，另一边粘贴邀请码后挂到空闲盘符。关闭窗口不会停止共享或卸载，需要从托盘退出。
 
 本机自测时，共享和挂载可以在同一个桌面窗口里完成。若挂载后资源管理器或整个桌面卡住，先结束 MountFS 进程；当前版本已把挂载回调放到独立运行时，避免再把系统拖死。
+
+跨网络连接默认会尝试打洞；打不通时走公共中继。两端都需要能访问外网。公司网络若拦截 UDP，连接可能变慢或失败，这时可改用局域网邀请码，或先确认防火墙已放行本程序。
 
 ## 命令
 
@@ -113,4 +118,4 @@ cargo run -p mountfs-cli -- mount "192.168.1.8:17420#a1b2c3..." M:
 
 ## 许可证
 
-MountFS 自身使用 Apache-2.0。Windows 挂载依赖 WinFsp 与 `winfsp` Rust 绑定；后者是 LGPL-3.0。
+MountFS 自身使用 Apache-2.0。Windows 挂载依赖 WinFsp 与 `winfsp` Rust 绑定；后者是 LGPL-3.0。跨网连接使用 iroh。

@@ -3,7 +3,7 @@ use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use mountfs_core::{serve_on, Client, Invite, ShareConfig};
+use mountfs_core::{serve_on, Client, Invite, ShareConfig, ShareRuntime};
 
 fn temp_dir(prefix: &str) -> PathBuf {
     let stamp = SystemTime::now()
@@ -26,7 +26,7 @@ async fn share_list_read_write_and_trash() {
     config.bind = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0);
     let (addr, handle) = serve_on(config).await.unwrap();
 
-    let invite = Invite { addr, token };
+    let invite = Invite::tcp(addr, token.clone());
     let mut client = Client::connect(&invite).await.unwrap();
     assert_eq!(
         client.share_name,
@@ -72,13 +72,45 @@ async fn share_list_read_write_and_trash() {
     assert!(listed.is_empty());
     assert!(root.join(".mountfs-trash").exists());
 
-    let denied = Client::connect(&Invite {
-        addr,
-        token: "wrong".into(),
-    })
-    .await;
+    let denied = Client::connect(&Invite::tcp(addr, "wrong")).await;
     assert!(denied.is_err());
 
     handle.abort();
+    let _ = fs::remove_dir_all(root);
+}
+
+#[tokio::test]
+async fn wan_invite_list_read_write() {
+    let root = temp_dir("wan");
+    fs::write(root.join("hello.txt"), b"hello wan").unwrap();
+
+    let token = "wan-token-001".to_string();
+    let mut config = ShareConfig::new(root.clone(), token.clone(), 0).unwrap();
+    config.bind = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0);
+    let runtime = ShareRuntime::start(config).await.unwrap();
+    let raw = runtime
+        .invites()
+        .iter()
+        .find(|item| item.starts_with("iroh:"))
+        .cloned();
+    let Some(raw) = raw else {
+        runtime.stop().await;
+        let _ = fs::remove_dir_all(root);
+        panic!("跨网邀请码未生成");
+    };
+
+    let invite = Invite::parse(&raw).unwrap();
+    assert!(invite.is_wan());
+    let mut client = Client::connect(&invite).await.unwrap();
+    let content = client.read_all("hello.txt").await.unwrap();
+    assert_eq!(content, b"hello wan");
+    client
+        .write_all("note.txt", "加密写入".as_bytes())
+        .await
+        .unwrap();
+    let note = client.read_all("note.txt").await.unwrap();
+    assert_eq!(note, "加密写入".as_bytes());
+
+    runtime.stop().await;
     let _ = fs::remove_dir_all(root);
 }
