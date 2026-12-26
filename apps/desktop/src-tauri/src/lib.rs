@@ -190,6 +190,18 @@ async fn mount_invite(
 }
 
 #[tauri::command]
+fn open_url(url: String) -> Result<(), String> {
+    const ALLOWED: [&str; 2] = [
+        "https://github.com/winfsp/winfsp",
+        "https://github.com/SnowflakePowered/winfsp-rs",
+    ];
+    if !ALLOWED.contains(&url.as_str()) {
+        return Err("不允许打开该链接。".into());
+    }
+    open_external_url(&url).map_err(|err| format!("无法打开链接: {err}"))
+}
+
+#[tauri::command]
 fn open_drive(mountpoint: String) -> Result<(), String> {
     let mountpoint = normalize_mountpoint(&mountpoint);
     let path = if cfg!(windows) && mountpoint.ends_with(':') {
@@ -355,6 +367,20 @@ fn fuse_ready() -> bool {
     }
 }
 
+fn open_external_url(url: &str) -> std::io::Result<()> {
+    #[cfg(windows)]
+    {
+        std::process::Command::new("cmd")
+            .args(["/C", "start", "", url])
+            .spawn()?;
+    }
+    #[cfg(not(windows))]
+    {
+        open_in_file_manager(url)?;
+    }
+    Ok(())
+}
+
 fn open_in_file_manager(path: &str) -> std::io::Result<()> {
     #[cfg(windows)]
     {
@@ -452,7 +478,8 @@ pub fn run() {
             stop_share,
             mount_invite,
             unmount_drive,
-            open_drive
+            open_drive,
+            open_url
         ])
         .setup(|app| {
             setup_tray(app)?;

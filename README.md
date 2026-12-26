@@ -21,7 +21,7 @@ Share a folder you can mount anywhere.
 
 - Rust 1.91 或更新版本
 - Windows 需要 Visual Studio C++ 生成工具（或等价的 MSVC 链接器）
-- Windows 挂载需要 [WinFsp](https://winfsp.dev/)
+- Windows 挂载需要 [WinFsp](https://winfsp.dev/)。WinFsp - Windows File System Proxy, Copyright (C) Bill Zissimopoulos，仓库：https://github.com/winfsp/winfsp
 - macOS / Linux 挂载需要系统已安装 FUSE（macOS 可用 macFUSE）
 - 从源码编译 Windows 挂载功能时需要 LLVM/`libclang`，并设置 `LIBCLANG_PATH`
 
@@ -130,4 +130,14 @@ cargo run -p linkdisk-cli -- mount "邀请码" ~/mnt/linkdisk
 
 ## 许可证
 
-LinkDisk 自身使用 Apache-2.0。Windows 挂载依赖 WinFsp 与 `winfsp` Rust 绑定；后者是 LGPL-3.0。跨网连接使用 iroh。
+LinkDisk 自身使用 Apache-2.0，见 [LICENSE](LICENSE)。
+
+Windows 挂载使用 WinFsp 与 `winfsp` Rust 绑定：
+
+- WinFsp - Windows File System Proxy, Copyright (C) Bill Zissimopoulos  
+  https://github.com/winfsp/winfsp  
+  安装包捆绑未经修改的官方 WinFsp 安装程序。
+- `winfsp` crate 使用 LGPL-3.0-only。源码：https://github.com/SnowflakePowered/winfsp-rs  
+  LGPL-3.0 与 GPL-3.0 文本在 [licenses/](licenses/) 目录。
+
+更完整的第三方说明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。跨网连接使用 iroh。

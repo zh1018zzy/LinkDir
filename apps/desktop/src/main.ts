@@ -131,6 +131,14 @@ function render(status: AppStatus) {
         <span>关闭窗口后会继续留在托盘，共享和挂载不会中断。</span>
         <span class="${state.error ? "error" : "ok"}">${state.message}</span>
       </footer>
+      <p class="legal">
+        LinkDisk 使用 Apache-2.0。
+        Windows 挂载使用
+        <button class="linkish" data-open-url="https://github.com/winfsp/winfsp">WinFsp - Windows File System Proxy, Copyright (C) Bill Zissimopoulos</button>
+        ，以及 LGPL-3.0 的
+        <button class="linkish" data-open-url="https://github.com/SnowflakePowered/winfsp-rs">winfsp</button>
+        Rust 绑定。许可证文本随程序提供。
+      </p>
     </div>
   `;
 
@@ -230,6 +238,19 @@ function bind(status: AppStatus) {
     render(await refresh());
   });
 
+  document.querySelectorAll<HTMLButtonElement>("[data-open-url]").forEach((button) => {
+    button.addEventListener("click", async () => {
+      const url = button.dataset.openUrl;
+      if (!url) return;
+      try {
+        await invoke("open_url", { url });
+      } catch (error) {
+        setMessage(String(error), true);
+        render(await refresh());
+      }
+    });
+  });
+
   document.querySelector("#open-drive")?.addEventListener("click", async () => {
     if (!status.mount.mountpoint) return;
     try {
@@ -251,7 +272,13 @@ async function boot() {
     setMessage(String(error), true);
     const root = document.querySelector<HTMLDivElement>("#app");
     if (root) {
-      root.innerHTML = `<p class="error">界面启动失败：${String(error)}</p>`;
+      root.innerHTML = `
+        <p class="error">界面启动失败：${String(error)}</p>
+        <p class="legal">
+          LinkDisk 使用 Apache-2.0。
+          Windows 挂载使用 WinFsp - Windows File System Proxy, Copyright (C) Bill Zissimopoulos
+          （https://github.com/winfsp/winfsp），以及 LGPL-3.0 的 winfsp Rust 绑定。
+        </p>`;
     }
   }
 }

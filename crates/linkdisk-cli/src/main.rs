@@ -11,7 +11,17 @@ use linkdisk_proto::DEFAULT_PORT;
 use tracing_subscriber::EnvFilter;
 
 #[derive(Debug, Parser)]
-#[command(name = "linkdisk", version, about = "个人文件共享盘")]
+#[command(
+    name = "linkdisk",
+    version,
+    about = "个人文件共享盘",
+    after_help = "\
+LinkDisk 使用 Apache-2.0。
+Windows 挂载使用 WinFsp - Windows File System Proxy, Copyright (C) Bill Zissimopoulos
+https://github.com/winfsp/winfsp
+Windows 版本还链接了 LGPL-3.0 的 winfsp Rust 绑定：https://github.com/SnowflakePowered/winfsp-rs
+第三方声明见 THIRD_PARTY_NOTICES.md。"
+)]
 struct Cli {
     #[command(subcommand)]
     command: Command,

@@ -173,6 +173,21 @@ button:disabled {
   font-size: 13px;
 }
 
+.legal {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.linkish {
+  border: 0;
+  padding: 0;
+  background: none;
+  color: var(--accent);
+  cursor: pointer;
+  text-decoration: underline;
+}
+
 .error {
   color: #ffb4a2;
 }
