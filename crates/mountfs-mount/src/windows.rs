@@ -3,11 +3,11 @@
 //! WinFsp 会在任意线程回调，因此文件上下文只能通过共享引用访问。
 //! 路径等可变状态放在 Mutex 里；真正的远程 IO 通过 Tokio Handle 阻塞等待。
 
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use mountfs_core::{CoreError, RemoteShare};
 use mountfs_proto::{DirEntry, ErrorCode};
-use tokio::runtime::Handle;
+use tokio::runtime::{Handle, Runtime};
 use winfsp::filesystem::{
     DirBuffer, DirInfo, DirMarker, FileInfo, FileSecurity, FileSystemContext, OpenFileInfo,
     VolumeInfo, WideNameInfo,
@@ -44,6 +44,23 @@ impl Drop for WindowsMount {
     }
 }
 
+/// WinFsp 回调跑在驱动线程上，不能占用界面或 CLI 的 Tokio 工作线程。
+/// 单独准备一套运行时，避免 `block_on` 把桌面端卡死。
+fn fs_runtime_handle() -> Handle {
+    static RUNTIME: OnceLock<Runtime> = OnceLock::new();
+    RUNTIME
+        .get_or_init(|| {
+            tokio::runtime::Builder::new_multi_thread()
+                .worker_threads(4)
+                .enable_all()
+                .thread_name("mountfs-winfsp")
+                .build()
+                .expect("无法启动挂载运行时")
+        })
+        .handle()
+        .clone()
+}
+
 /// 启动 WinFsp 并挂载到指定盘符。
 pub fn mount_windows(
     share: Arc<RemoteShare>,
@@ -66,7 +83,7 @@ pub fn mount_windows(
 
     let context = MountFs {
         share,
-        runtime: Handle::current(),
+        runtime: fs_runtime_handle(),
     };
     let mut host: FileSystemHost<MountFs> = FileSystemHost::new(params, context)
         .map_err(|err| MountError::Message(format!("创建文件系统失败: {err}")))?;
@@ -108,7 +125,19 @@ impl MountFs {
         &self,
         fut: impl std::future::Future<Output = mountfs_core::Result<T>>,
     ) -> winfsp::Result<T> {
-        self.runtime.block_on(fut).map_err(to_fsp)
+        // 远程 IO 必须有上限，避免回调永不返回，把资源管理器乃至整机拖死。
+        self.runtime
+            .block_on(async {
+                tokio::time::timeout(std::time::Duration::from_secs(15), fut)
+                    .await
+                    .map_err(|_| {
+                        mountfs_core::CoreError::protocol(
+                            mountfs_proto::ErrorCode::Io,
+                            "远程访问超时",
+                        )
+                    })?
+            })
+            .map_err(to_fsp)
     }
 
     fn fill_from_entry(info: &mut FileInfo, entry: &DirEntry) {
