@@ -5,6 +5,7 @@ members = [
     "crates/mountfs-core",
     "crates/mountfs-mount",
     "crates/mountfs-cli",
+    "apps/desktop/src-tauri",
 ]
 
 [workspace.package]

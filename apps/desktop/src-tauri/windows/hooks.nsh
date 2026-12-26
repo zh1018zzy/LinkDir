@@ -1,0 +1,18 @@
+; 安装 MountFS 后，如果本机还没有 WinFsp，就静默安装驱动。
+; WinFsp 是盘符挂载所必需的，没有它只能共享、不能把远程目录挂成盘。
+
+!macro NSIS_HOOK_POSTINSTALL
+  IfFileExists "$PROGRAMFILES32\WinFsp\bin\winfsp-x64.dll" winfsp_ready 0
+  IfFileExists "$PROGRAMFILES\WinFsp\bin\winfsp-x64.dll" winfsp_ready 0
+  IfFileExists "$INSTDIR\resources\winfsp-setup.msi" 0 winfsp_ready
+    DetailPrint "正在安装 WinFsp 盘符驱动..."
+    ExecWait 'msiexec /i "$INSTDIR\resources\winfsp-setup.msi" /qn /norestart' $0
+  winfsp_ready:
+  ; 局域网共享需要放行默认端口段，否则另一台电脑连不上。
+  ExecWait 'netsh advfirewall firewall delete rule name="MountFS LAN"' $1
+  ExecWait 'netsh advfirewall firewall add rule name="MountFS LAN" dir=in action=allow protocol=TCP localport=17420-17440' $1
+!macroend
+
+!macro NSIS_HOOK_POSTUNINSTALL
+  ExecWait 'netsh advfirewall firewall delete rule name="MountFS LAN"' $1
+!macroend
