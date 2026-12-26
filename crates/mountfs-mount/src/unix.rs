@@ -1,0 +1,624 @@
+//! macOS / Linux 的 FUSE 挂载。
+//!
+//! FUSE 回调跑在独立线程上，远程读写通过专用 Tokio 运行时阻塞等待，
+//! 避免和命令行自己的运行时互相卡住。
+
+use std::collections::HashMap;
+use std::ffi::OsStr;
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, UNIX_EPOCH};
+
+use fuser::{
+    spawn_mount, BackgroundSession, Config, Errno, FileAttr, FileHandle, FileType, Filesystem,
+    FopenFlags, Generation, INodeNo, MountOption, ReplyAttr, ReplyCreate, ReplyData,
+    ReplyDirectory, ReplyEmpty, ReplyEntry, ReplyOpen, ReplyStatfs, ReplyWrite, Request,
+    SessionACL, SetAttr,
+};
+use mountfs_core::{CoreError, RemoteShare};
+use mountfs_proto::{DirEntry, ErrorCode};
+use tokio::runtime::{Handle, Runtime};
+
+use crate::MountError;
+
+const ROOT_INO: u64 = 1;
+const TTL: Duration = Duration::from_secs(1);
+const GENERATION: Generation = Generation(0);
+
+/// 已挂上的 Unix 目录。
+pub struct UnixMount {
+    session: Option<BackgroundSession>,
+}
+
+impl Drop for UnixMount {
+    fn drop(&mut self) {
+        if let Some(session) = self.session.take() {
+            let _ = session.umount_and_join();
+        }
+    }
+}
+
+fn fs_runtime_handle() -> Handle {
+    static RUNTIME: OnceLock<Runtime> = OnceLock::new();
+    RUNTIME
+        .get_or_init(|| {
+            tokio::runtime::Builder::new_multi_thread()
+                .worker_threads(4)
+                .enable_all()
+                .thread_name("mountfs-fuse")
+                .build()
+                .expect("无法启动挂载运行时")
+        })
+        .handle()
+        .clone()
+}
+
+/// 把远程共享挂到指定目录。目录不存在时会先创建。
+pub fn mount_unix(share: Arc<RemoteShare>, mountpoint: &str) -> Result<UnixMount, MountError> {
+    std::fs::create_dir_all(mountpoint)
+        .map_err(|err| MountError::Message(format!("无法创建挂载目录 {mountpoint}: {err}")))?;
+
+    let fs = RemoteFs::new(share);
+    let mut config = Config::default();
+    config.mount_options = vec![
+        MountOption::FSName("mountfs".into()),
+        MountOption::RW,
+        MountOption::NoAtime,
+    ];
+    // 挂载给当前用户使用，避免其他本机账户直接看到共享内容。
+    config.acl = SessionACL::Owner;
+    config.n_threads = Some(4);
+
+    let session = spawn_mount(fs, mountpoint, &config)
+        .map_err(|err| MountError::Message(format!("挂载 {mountpoint} 失败: {err}")))?;
+    Ok(UnixMount {
+        session: Some(session),
+    })
+}
+
+struct InodeTable {
+    next: u64,
+    by_ino: HashMap<u64, String>,
+    by_path: HashMap<String, u64>,
+}
+
+impl InodeTable {
+    fn new() -> Self {
+        let mut by_ino = HashMap::new();
+        let mut by_path = HashMap::new();
+        by_ino.insert(ROOT_INO, String::new());
+        by_path.insert(String::new(), ROOT_INO);
+        Self {
+            next: ROOT_INO + 1,
+            by_ino,
+            by_path,
+        }
+    }
+
+    fn path(&self, ino: u64) -> Option<String> {
+        self.by_ino.get(&ino).cloned()
+    }
+
+    fn intern(&mut self, path: String) -> u64 {
+        if let Some(ino) = self.by_path.get(&path) {
+            return *ino;
+        }
+        let ino = self.next;
+        self.next += 1;
+        self.by_ino.insert(ino, path.clone());
+        self.by_path.insert(path, ino);
+        ino
+    }
+
+    fn forget_path(&mut self, path: &str) {
+        if let Some(ino) = self.by_path.remove(path) {
+            self.by_ino.remove(&ino);
+        }
+    }
+
+    fn rename_path(&mut self, from: &str, to: &str) {
+        let Some(ino) = self.by_path.remove(from) else {
+            return;
+        };
+        if let Some(old) = self.by_path.remove(to) {
+            self.by_ino.remove(&old);
+        }
+        self.by_ino.insert(ino, to.to_string());
+        self.by_path.insert(to.to_string(), ino);
+
+        let prefix = format!("{from}/");
+        let children: Vec<(u64, String)> = self
+            .by_ino
+            .iter()
+            .filter(|(_, path)| path.starts_with(&prefix))
+            .map(|(ino, path)| (*ino, path.clone()))
+            .collect();
+        for (ino, path) in children {
+            self.by_path.remove(&path);
+            let renamed = format!("{to}/{}", &path[prefix.len()..]);
+            self.by_ino.insert(ino, renamed.clone());
+            self.by_path.insert(renamed, ino);
+        }
+    }
+}
+
+struct RemoteFs {
+    share: Arc<RemoteShare>,
+    runtime: Handle,
+    inodes: Mutex<InodeTable>,
+}
+
+impl RemoteFs {
+    fn new(share: Arc<RemoteShare>) -> Self {
+        Self {
+            share,
+            runtime: fs_runtime_handle(),
+            inodes: Mutex::new(InodeTable::new()),
+        }
+    }
+
+    fn block_on<T>(
+        &self,
+        fut: impl std::future::Future<Output = mountfs_core::Result<T>>,
+    ) -> Result<T, Errno> {
+        self.runtime
+            .block_on(async {
+                tokio::time::timeout(Duration::from_secs(15), fut)
+                    .await
+                    .map_err(|_| CoreError::protocol(ErrorCode::Io, "远程访问超时"))?
+            })
+            .map_err(to_errno)
+    }
+
+    fn path_of(&self, ino: INodeNo) -> Result<String, Errno> {
+        self.inodes
+            .lock()
+            .expect("inode mutex")
+            .path(ino.0)
+            .ok_or_else(|| Errno::from_i32(libc::ENOENT))
+    }
+
+    fn child_path(&self, parent: INodeNo, name: &OsStr) -> Result<String, Errno> {
+        let name = name.to_str().ok_or_else(|| Errno::from_i32(libc::EINVAL))?;
+        if name.is_empty() || name.contains('/') || name == "." || name == ".." {
+            return Err(Errno::from_i32(libc::EINVAL));
+        }
+        let parent = self.path_of(parent)?;
+        if parent.is_empty() {
+            Ok(name.to_string())
+        } else {
+            Ok(format!("{parent}/{name}"))
+        }
+    }
+
+    fn intern(&self, path: String) -> u64 {
+        self.inodes.lock().expect("inode mutex").intern(path)
+    }
+
+    fn attr_for(&self, req: &Request, ino: u64, entry: &DirEntry) -> FileAttr {
+        attr_from_entry(req, ino, entry)
+    }
+}
+
+impl Filesystem for RemoteFs {
+    fn lookup(&self, req: &Request, parent: INodeNo, name: &OsStr, reply: ReplyEntry) {
+        let path = match self.child_path(parent, name) {
+            Ok(path) => path,
+            Err(err) => {
+                reply.error(err);
+                return;
+            }
+        };
+        match self.block_on(self.share.stat(&path)) {
+            Ok(entry) => {
+                let ino = self.intern(path);
+                reply.entry(&TTL, &self.attr_for(req, ino, &entry), GENERATION);
+            }
+            Err(err) => reply.error(err),
+        }
+    }
+
+    fn getattr(&self, req: &Request, ino: INodeNo, _fh: Option<FileHandle>, reply: ReplyAttr) {
+        let path = match self.path_of(ino) {
+            Ok(path) => path,
+            Err(err) => {
+                reply.error(err);
+                return;
+            }
+        };
+        match self.block_on(self.share.stat(&path)) {
+            Ok(entry) => reply.attr(&TTL, &self.attr_for(req, ino.0, &entry)),
+            Err(err) => reply.error(err),
+        }
+    }
+
+    fn setattr(
+        &self,
+        req: &Request,
+        ino: INodeNo,
+        changes: SetAttr,
+        _fh: Option<FileHandle>,
+        _kill_suid_gid: bool,
+        reply: ReplyAttr,
+    ) {
+        let path = match self.path_of(ino) {
+            Ok(path) => path,
+            Err(err) => {
+                reply.error(err);
+                return;
+            }
+        };
+        if let Some(size) = changes.size {
+            if let Err(err) = self.block_on(self.share.truncate(&path, size)) {
+                reply.error(err);
+                return;
+            }
+        }
+        match self.block_on(self.share.stat(&path)) {
+            Ok(entry) => reply.attr(&TTL, &self.attr_for(req, ino.0, &entry)),
+            Err(err) => reply.error(err),
+        }
+    }
+
+    fn mkdir(
+        &self,
+        req: &Request,
+        parent: INodeNo,
+        name: &OsStr,
+        _mode: fuser::Mode,
+        _umask: fuser::Mode,
+        _owner: fuser::Owner,
+        _security_contexts: &[fuser::SecurityContext<'_>],
+        reply: ReplyEntry,
+    ) {
+        let path = match self.child_path(parent, name) {
+            Ok(path) => path,
+            Err(err) => {
+                reply.error(err);
+                return;
+            }
+        };
+        match self.block_on(self.share.mkdir(&path)) {
+            Ok(()) => match self.block_on(self.share.stat(&path)) {
+                Ok(entry) => {
+                    let ino = self.intern(path);
+                    reply.entry(&TTL, &self.attr_for(req, ino, &entry), GENERATION);
+                }
+                Err(err) => reply.error(err),
+            },
+            Err(err) => reply.error(err),
+        }
+    }
+
+    fn unlink(&self, _req: &Request, parent: INodeNo, name: &OsStr, reply: ReplyEmpty) {
+        self.remove_child(parent, name, reply, false);
+    }
+
+    fn rmdir(&self, _req: &Request, parent: INodeNo, name: &OsStr, reply: ReplyEmpty) {
+        self.remove_child(parent, name, reply, true);
+    }
+
+    fn rename(
+        &self,
+        _req: &Request,
+        parent: INodeNo,
+        name: &OsStr,
+        newparent: INodeNo,
+        newname: &OsStr,
+        flags: fuser::RenameFlags,
+        _owner: Option<fuser::Owner>,
+        reply: ReplyEmpty,
+    ) {
+        let from = match self.child_path(parent, name) {
+            Ok(path) => path,
+            Err(err) => {
+                reply.error(err);
+                return;
+            }
+        };
+        let to = match self.child_path(newparent, newname) {
+            Ok(path) => path,
+            Err(err) => {
+                reply.error(err);
+                return;
+            }
+        };
+        let noreplace = fuser::RenameFlags::from_name("RENAME_NOREPLACE")
+            .map(|flag| flags.contains(flag))
+            .unwrap_or(false);
+        match self.block_on(self.share.rename(&from, &to, !noreplace)) {
+            Ok(()) => {
+                self.inodes
+                    .lock()
+                    .expect("inode mutex")
+                    .rename_path(&from, &to);
+                reply.ok();
+            }
+            Err(err) => reply.error(err),
+        }
+    }
+
+    fn open(
+        &self,
+        _req: &Request,
+        _ino: INodeNo,
+        _flags: fuser::OpenFlags,
+        _kill: bool,
+        reply: ReplyOpen,
+    ) {
+        reply.opened(FileHandle(0), FopenFlags::empty());
+    }
+
+    fn opendir(&self, _req: &Request, _ino: INodeNo, _flags: fuser::OpenFlags, reply: ReplyOpen) {
+        reply.opened(FileHandle(0), FopenFlags::empty());
+    }
+
+    fn read(
+        &self,
+        _req: &Request,
+        ino: INodeNo,
+        _fh: FileHandle,
+        offset: u64,
+        size: u32,
+        _flags: fuser::OpenFlags,
+        _lock_owner: Option<fuser::LockOwner>,
+        reply: ReplyData,
+    ) {
+        let path = match self.path_of(ino) {
+            Ok(path) => path,
+            Err(err) => {
+                reply.error(err);
+                return;
+            }
+        };
+        match self.block_on(self.share.read_at(&path, offset, size)) {
+            Ok(data) => reply.data(&data),
+            Err(err) => reply.error(err),
+        }
+    }
+
+    fn write(
+        &self,
+        _req: &Request,
+        ino: INodeNo,
+        _fh: FileHandle,
+        offset: u64,
+        data: &[u8],
+        _write_flags: fuser::WriteFlags,
+        _flags: fuser::OpenFlags,
+        _lock_owner: Option<fuser::LockOwner>,
+        reply: ReplyWrite,
+    ) {
+        let path = match self.path_of(ino) {
+            Ok(path) => path,
+            Err(err) => {
+                reply.error(err);
+                return;
+            }
+        };
+        match self.block_on(self.share.write_at(&path, offset, data)) {
+            Ok(written) => reply.written(written),
+            Err(err) => reply.error(err),
+        }
+    }
+
+    fn create(
+        &self,
+        req: &Request,
+        parent: INodeNo,
+        name: &OsStr,
+        _mode: fuser::Mode,
+        _umask: fuser::Mode,
+        _flags: fuser::OpenFlags,
+        _kill_suid_gid: bool,
+        _owner: fuser::Owner,
+        _security_contexts: &[fuser::SecurityContext<'_>],
+        reply: ReplyCreate,
+    ) {
+        let path = match self.child_path(parent, name) {
+            Ok(path) => path,
+            Err(err) => {
+                reply.error(err);
+                return;
+            }
+        };
+        match self.block_on(self.share.create_file(&path)) {
+            Ok(()) => match self.block_on(self.share.stat(&path)) {
+                Ok(entry) => {
+                    let ino = self.intern(path);
+                    reply.created(
+                        &TTL,
+                        &self.attr_for(req, ino, &entry),
+                        GENERATION,
+                        FileHandle(0),
+                        FopenFlags::empty(),
+                    );
+                }
+                Err(err) => reply.error(err),
+            },
+            Err(err) => reply.error(err),
+        }
+    }
+
+    fn readdir(
+        &self,
+        _req: &Request,
+        ino: INodeNo,
+        _fh: FileHandle,
+        offset: u64,
+        mut reply: ReplyDirectory,
+    ) {
+        let path = match self.path_of(ino) {
+            Ok(path) => path,
+            Err(err) => {
+                reply.error(err);
+                return;
+            }
+        };
+        let entries = match self.block_on(self.share.list(&path)) {
+            Ok(entries) => entries,
+            Err(err) => {
+                reply.error(err);
+                return;
+            }
+        };
+
+        let mut listing = vec![
+            (ino.0, FileType::Directory, ".".to_string()),
+            (ino.0, FileType::Directory, "..".to_string()),
+        ];
+        for entry in entries {
+            let child = if path.is_empty() {
+                entry.name.clone()
+            } else {
+                format!("{path}/{}", entry.name)
+            };
+            let child_ino = self.intern(child);
+            let kind = if entry.is_dir {
+                FileType::Directory
+            } else {
+                FileType::RegularFile
+            };
+            listing.push((child_ino, kind, entry.name));
+        }
+
+        for (index, (child_ino, kind, name)) in
+            listing.into_iter().enumerate().skip(offset as usize)
+        {
+            let next = (index + 1) as u64;
+            if reply.add(INodeNo(child_ino), next, kind, name) {
+                break;
+            }
+        }
+        reply.ok();
+    }
+
+    fn flush(
+        &self,
+        _req: &Request,
+        _ino: INodeNo,
+        _fh: FileHandle,
+        _lock_owner: fuser::LockOwner,
+        reply: ReplyEmpty,
+    ) {
+        reply.ok();
+    }
+
+    fn release(
+        &self,
+        _req: &Request,
+        _ino: INodeNo,
+        _fh: FileHandle,
+        _flags: fuser::OpenFlags,
+        _lock_owner: Option<fuser::LockOwner>,
+        _flush: bool,
+        reply: ReplyEmpty,
+    ) {
+        reply.ok();
+    }
+
+    fn releasedir(
+        &self,
+        _req: &Request,
+        _ino: INodeNo,
+        _fh: FileHandle,
+        _flags: fuser::OpenFlags,
+        reply: ReplyEmpty,
+    ) {
+        reply.ok();
+    }
+
+    fn fsync(
+        &self,
+        _req: &Request,
+        _ino: INodeNo,
+        _fh: FileHandle,
+        _datasync: bool,
+        reply: ReplyEmpty,
+    ) {
+        reply.ok();
+    }
+
+    fn access(&self, _req: &Request, ino: INodeNo, _mask: fuser::AccessFlags, reply: ReplyEmpty) {
+        match self.path_of(ino) {
+            Ok(_) => reply.ok(),
+            Err(err) => reply.error(err),
+        }
+    }
+
+    fn statfs(&self, _req: &Request, _ino: INodeNo, reply: ReplyStatfs) {
+        reply.statfs(1 << 30, 1 << 29, 1 << 29, 1 << 20, 1 << 19, 4096, 255, 4096);
+    }
+}
+
+impl RemoteFs {
+    fn remove_child(&self, parent: INodeNo, name: &OsStr, reply: ReplyEmpty, expect_dir: bool) {
+        let path = match self.child_path(parent, name) {
+            Ok(path) => path,
+            Err(err) => {
+                reply.error(err);
+                return;
+            }
+        };
+        match self.block_on(self.share.stat(&path)) {
+            Ok(entry) if expect_dir && !entry.is_dir => {
+                reply.error(Errno::from_i32(libc::ENOTDIR));
+                return;
+            }
+            Ok(entry) if !expect_dir && entry.is_dir => {
+                reply.error(Errno::from_i32(libc::EISDIR));
+                return;
+            }
+            Ok(_) => {}
+            Err(err) => {
+                reply.error(err);
+                return;
+            }
+        }
+        match self.block_on(self.share.unlink(&path)) {
+            Ok(()) => {
+                self.inodes.lock().expect("inode mutex").forget_path(&path);
+                reply.ok();
+            }
+            Err(err) => reply.error(err),
+        }
+    }
+}
+
+fn attr_from_entry(req: &Request, ino: u64, entry: &DirEntry) -> FileAttr {
+    let time = UNIX_EPOCH + Duration::from_millis(entry.modified_unix_ms);
+    let kind = if entry.is_dir {
+        FileType::Directory
+    } else {
+        FileType::RegularFile
+    };
+    FileAttr {
+        ino: INodeNo(ino),
+        size: entry.size,
+        blocks: entry.size.div_ceil(512),
+        atime: time,
+        mtime: time,
+        ctime: time,
+        crtime: time,
+        kind,
+        perm: if entry.is_dir { 0o755 } else { 0o644 },
+        nlink: if entry.is_dir { 2 } else { 1 },
+        uid: req.uid().unwrap_or(0),
+        gid: req.gid().unwrap_or(0),
+        rdev: 0,
+        blksize: 4096,
+        flags: 0,
+    }
+}
+
+fn to_errno(err: CoreError) -> Errno {
+    Errno::from_i32(match err.code() {
+        ErrorCode::NotFound => libc::ENOENT,
+        ErrorCode::NotEmpty => libc::ENOTEMPTY,
+        ErrorCode::AlreadyExists => libc::EEXIST,
+        ErrorCode::IsADirectory => libc::EISDIR,
+        ErrorCode::NotADirectory => libc::ENOTDIR,
+        ErrorCode::Unauthorized => libc::EACCES,
+        ErrorCode::InvalidPath | ErrorCode::InvalidRequest => libc::EINVAL,
+        ErrorCode::UnsupportedVersion | ErrorCode::Io => libc::EIO,
+    })
+}

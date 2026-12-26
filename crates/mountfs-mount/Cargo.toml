@@ -19,3 +19,7 @@ winfsp = "0.13"
 
 [target.'cfg(windows)'.build-dependencies]
 winfsp = "0.13"
+
+[target.'cfg(unix)'.dependencies]
+fuser = "0.23"
+libc = "0.2"

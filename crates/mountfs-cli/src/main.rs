@@ -86,8 +86,9 @@ enum Command {
     Mount {
         #[arg(env = "MOUNTFS_INVITE")]
         invite: String,
-        /// 盘符，例如 M:
-        #[arg(default_value = "M:")]
+        /// Windows 盘符，例如 M:；macOS / Linux 为挂载目录
+        #[cfg_attr(windows, arg(default_value = "M:"))]
+        #[cfg_attr(not(windows), arg(default_value = "mountfs"))]
         mountpoint: String,
     },
 }
@@ -206,13 +207,16 @@ async fn mount_remote(raw: &str, mountpoint: &str) -> Result<()> {
 
 fn normalize_mountpoint(input: &str) -> String {
     let trimmed = input.trim();
-    if trimmed.len() == 1 && trimmed.chars().next().unwrap().is_ascii_alphabetic() {
-        format!("{}:", trimmed.to_ascii_uppercase())
-    } else if trimmed.len() == 2 && trimmed.ends_with(':') {
-        trimmed.to_ascii_uppercase()
-    } else {
-        trimmed.to_string()
+    #[cfg(windows)]
+    {
+        if trimmed.len() == 1 && trimmed.chars().next().unwrap().is_ascii_alphabetic() {
+            return format!("{}:", trimmed.to_ascii_uppercase());
+        }
+        if trimmed.len() == 2 && trimmed.ends_with(':') {
+            return trimmed.to_ascii_uppercase();
+        }
     }
+    trimmed.to_string()
 }
 
 async fn share(path: PathBuf, port: u16, token: Option<String>) -> Result<()> {

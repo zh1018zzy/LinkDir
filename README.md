@@ -2,14 +2,14 @@
 
 开源的个人文件共享盘：一台设备共享本地目录，其他设备把它挂成类似本地盘来用。文件始终留在共享端，不先同步再打开。
 
-当前可以在局域网直接连接，也可以把加密邀请码发给其他网络上的设备。Windows 能把共享挂成盘符。
+当前可以在局域网直接连接，也可以把加密邀请码发给其他网络上的设备。Windows 能把共享挂成盘符；macOS / Linux 挂载走 FUSE。
 
 ## 能做什么
 
 - `mountfs share <目录>`：把本机目录共享出去，打印邀请码
 - 另一台机器用邀请码列目录、读文件、写回、建目录、改名、删除
-- `mountfs mount <邀请码> M:`：把远程共享挂到 Windows 盘符
-- 桌面客户端：选择文件夹共享、复制邀请码、挂载/卸载盘符；关闭窗口后留在托盘
+- `mountfs mount <邀请码>`：把远程共享挂到本机
+- 桌面客户端：选择文件夹共享、复制邀请码、挂载/卸载；关闭窗口后留在托盘
 - 删除进入共享端回收站，避免误删直接消失
 - 路径被限制在共享根目录内，不能用 `..` 逃出共享范围
 - 跨网络连接使用加密通道；中继只能转发密文，看不到文件内容
@@ -19,7 +19,8 @@
 - Rust 1.91 或更新版本
 - Windows 需要 Visual Studio C++ 生成工具（或等价的 MSVC 链接器）
 - Windows 挂载需要 [WinFsp](https://winfsp.dev/)
-- 从源码编译挂载功能时需要 LLVM/`libclang`，并设置 `LIBCLANG_PATH`
+- macOS / Linux 挂载需要系统已安装 FUSE（macOS 可用 macFUSE）
+- 从源码编译 Windows 挂载功能时需要 LLVM/`libclang`，并设置 `LIBCLANG_PATH`
 
 ## 编译
 
@@ -85,10 +86,15 @@ cargo run -p mountfs-cli -- cat "邀请码" notes.txt
 
 同一局域网里也可以继续使用 `192.168.1.8:17420#...` 这种地址。
 
-也可以直接挂成盘符，然后用资源管理器打开：
+也可以直接挂成盘符或目录，然后打开使用：
 
 ```bash
+# Windows
 cargo run -p mountfs-cli -- mount "邀请码" M:
+
+# macOS / Linux
+mkdir -p ~/mnt/mountfs
+cargo run -p mountfs-cli -- mount "邀请码" ~/mnt/mountfs
 ```
 
 本机自测可把局域网地址换成 `127.0.0.1`。按 Ctrl+C 卸载。
@@ -104,7 +110,7 @@ cargo run -p mountfs-cli -- mount "邀请码" M:
 | 命令 | 说明 |
 | --- | --- |
 | `share <目录>` | 启动共享服务 |
-| `mount <邀请码> [盘符]` | 挂载为本地盘，默认 `M:` |
+| `mount <邀请码> [位置]` | Windows 挂到盘符，macOS / Linux 挂到目录 |
 | `ls <邀请码> [路径]` | 列目录 |
 | `stat <邀请码> <路径>` | 查看文件信息 |
 | `cat <邀请码> <路径>` | 输出文件内容 |
