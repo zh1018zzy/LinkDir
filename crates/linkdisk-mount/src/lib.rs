@@ -16,7 +16,7 @@ mod unix;
 pub enum MountError {
     #[error("{0}")]
     Message(String),
-    #[error("当前系统还不支持盘符挂载")]
+    #[error("mount_unsupported")]
     Unsupported,
 }
 

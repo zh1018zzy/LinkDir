@@ -55,7 +55,7 @@ fn fs_runtime_handle() -> Handle {
 /// 把远程共享挂到指定目录。目录不存在时会先创建。
 pub fn mount_unix(share: Arc<RemoteShare>, mountpoint: &str) -> Result<UnixMount, MountError> {
     std::fs::create_dir_all(mountpoint)
-        .map_err(|err| MountError::Message(format!("无法创建挂载目录 {mountpoint}: {err}")))?;
+        .map_err(|err| MountError::Message(format!("mkdir_mount_failed:{mountpoint}: {err}")))?;
 
     let fs = RemoteFs::new(share);
     let mut config = Config::default();
@@ -69,7 +69,7 @@ pub fn mount_unix(share: Arc<RemoteShare>, mountpoint: &str) -> Result<UnixMount
     config.n_threads = Some(4);
 
     let session = spawn_mount(fs, mountpoint, &config)
-        .map_err(|err| MountError::Message(format!("挂载 {mountpoint} 失败: {err}")))?;
+        .map_err(|err| MountError::Message(format!("folder_mount_failed:{mountpoint}: {err}")))?;
     Ok(UnixMount {
         session: Some(session),
     })

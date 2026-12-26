@@ -1,5 +1,7 @@
 //! LinkDisk 桌面端：共享、挂载、托盘常驻。
 
+mod i18n;
+
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -34,6 +36,7 @@ struct RuntimeState {
 
 struct AppState {
     inner: Mutex<RuntimeState>,
+    locale: std::sync::Mutex<String>,
 }
 
 #[derive(Serialize)]
@@ -105,12 +108,12 @@ async fn get_status(state: tauri::State<'_, AppState>) -> Result<AppStatus, Stri
 async fn start_share(path: String, state: tauri::State<'_, AppState>) -> Result<AppStatus, String> {
     let mut inner = state.inner.lock().await;
     if inner.share.is_some() {
-        return Err("已经在共享中，请先停止当前共享。".into());
+        return Err("share_already_active".into());
     }
 
     let folder = PathBuf::from(&path);
     if !folder.is_dir() {
-        return Err("请选择一个存在的文件夹。".into());
+        return Err("folder_missing".into());
     }
 
     let token = generate_token();
@@ -151,7 +154,7 @@ async fn mount_invite(
     {
         let inner = state.inner.lock().await;
         if inner.mount.is_some() {
-            return Err("已经挂载了一个位置，请先卸载。".into());
+            return Err("mount_already_active".into());
         }
     }
     let (mount_ready, mount_hint) = mount_runtime_status();
@@ -162,7 +165,7 @@ async fn mount_invite(
     let parsed = Invite::parse(&invite).map_err(|err| err.to_string())?;
     let share = RemoteShare::connect(parsed, 4)
         .await
-        .map_err(|err| format!("无法连接共享端: {err}"))?;
+        .map_err(|err| format!("connect_failed:{err}"))?;
     let share_name = share.share_name.clone();
     let mountpoint = normalize_mountpoint(&mountpoint);
     // 挂载会同步等待系统驱动，放到阻塞线程，避免卡住界面命令队列。
@@ -170,15 +173,15 @@ async fn mount_invite(
     let handle =
         tokio::task::spawn_blocking(move || mount_share(Arc::new(share), &mountpoint_for_task))
             .await
-            .map_err(|err| format!("挂载任务失败: {err}"))?
-            .map_err(|err| err.to_string())?;
+            .map_err(|err| format!("mount_task_failed:{err}"))?
+            .map_err(|err| format!("mount_failed:{err}"))?;
 
     let mut inner = state.inner.lock().await;
     if inner.mount.is_some() {
         tokio::task::spawn_blocking(move || handle.unmount())
             .await
             .ok();
-        return Err("已经挂载了一个位置，请先卸载。".into());
+        return Err("mount_already_active".into());
     }
     inner.mount = Some(MountSession {
         mountpoint,
@@ -196,9 +199,9 @@ fn open_url(url: String) -> Result<(), String> {
         "https://github.com/SnowflakePowered/winfsp-rs",
     ];
     if !ALLOWED.contains(&url.as_str()) {
-        return Err("不允许打开该链接。".into());
+        return Err("url_not_allowed".into());
     }
-    open_external_url(&url).map_err(|err| format!("无法打开链接: {err}"))
+    open_external_url(&url).map_err(|err| format!("open_url_failed:{err}"))
 }
 
 #[tauri::command]
@@ -209,7 +212,7 @@ fn open_drive(mountpoint: String) -> Result<(), String> {
     } else {
         mountpoint
     };
-    open_in_file_manager(&path).map_err(|err| format!("无法打开 {path}: {err}"))
+    open_in_file_manager(&path).map_err(|err| format!("open_path_failed:{path}: {err}"))
 }
 
 #[tauri::command]
@@ -220,9 +223,23 @@ async fn unmount_drive(state: tauri::State<'_, AppState>) -> Result<AppStatus, S
     if let Some(session) = session {
         tokio::task::spawn_blocking(move || session.handle.unmount())
             .await
-            .map_err(|err| format!("卸载失败: {err}"))?;
+            .map_err(|err| format!("unmount_failed:{err}"))?;
     }
     get_status(state).await
+}
+
+#[tauri::command]
+fn set_locale(
+    locale: String,
+    app: AppHandle,
+    state: tauri::State<'_, AppState>,
+) -> Result<(), String> {
+    let locale = i18n::normalize_locale(&locale).unwrap_or_else(|| "en".into());
+    {
+        let mut current = state.locale.lock().unwrap_or_else(|err| err.into_inner());
+        *current = locale.clone();
+    }
+    rebuild_tray(&app, &locale)
 }
 
 async fn pick_share_port() -> Result<u16, String> {
@@ -234,7 +251,7 @@ async fn pick_share_port() -> Result<u16, String> {
             return Ok(port);
         }
     }
-    Err("找不到可用端口，请关闭占用 17420 附近端口的程序。".into())
+    Err("no_free_port".into())
 }
 
 fn normalize_mountpoint(input: &str) -> String {
@@ -311,36 +328,30 @@ fn mount_runtime_status() -> (bool, String) {
     #[cfg(windows)]
     {
         if winfsp_ready() {
-            (true, "已检测到 WinFsp，可以挂载盘符。".into())
+            (true, "winfsp_ready".into())
         } else {
-            (
-                false,
-                "未检测到 WinFsp。安装包会尝试自动安装，否则请先安装 WinFsp。".into(),
-            )
+            (false, "winfsp_missing".into())
         }
     }
     #[cfg(target_os = "macos")]
     {
         if fuse_ready() {
-            (true, "已检测到 macFUSE，可以挂载到文件夹。".into())
+            (true, "macfuse_ready".into())
         } else {
-            (
-                false,
-                "未检测到 macFUSE。请先安装 macFUSE 后再挂载。".into(),
-            )
+            (false, "macfuse_missing".into())
         }
     }
     #[cfg(all(unix, not(target_os = "macos")))]
     {
         if fuse_ready() {
-            (true, "已检测到 FUSE，可以挂载到文件夹。".into())
+            (true, "fuse_ready".into())
         } else {
-            (false, "未检测到 FUSE。请先安装 fuse3 后再挂载。".into())
+            (false, "fuse_missing".into())
         }
     }
     #[cfg(not(any(windows, unix)))]
     {
-        (false, "当前系统还不支持挂载。".into())
+        (false, "mount_unsupported".into())
     }
 }
 
@@ -405,12 +416,49 @@ fn show_main(app: &AppHandle) {
     }
 }
 
+fn current_locale(app: &AppHandle) -> String {
+    app.try_state::<AppState>()
+        .and_then(|state| {
+            state
+                .locale
+                .lock()
+                .ok()
+                .map(|value| value.clone())
+        })
+        .unwrap_or_else(i18n::detect_locale)
+}
+
+fn tray_menu(app: &AppHandle, locale: &str) -> tauri::Result<Menu<tauri::Wry>> {
+    let open = MenuItem::with_id(app, "open", i18n::t(locale, "tray.open"), true, None::<&str>)?;
+    let stop_share_item = MenuItem::with_id(
+        app,
+        "stop-share",
+        i18n::t(locale, "tray.stopShare"),
+        true,
+        None::<&str>,
+    )?;
+    let unmount = MenuItem::with_id(
+        app,
+        "unmount",
+        i18n::t(locale, "tray.unmount"),
+        true,
+        None::<&str>,
+    )?;
+    let quit = MenuItem::with_id(app, "quit", i18n::t(locale, "tray.quit"), true, None::<&str>)?;
+    Menu::with_items(app, &[&open, &stop_share_item, &unmount, &quit])
+}
+
+fn rebuild_tray(app: &AppHandle, locale: &str) -> Result<(), String> {
+    let menu = tray_menu(app, locale).map_err(|err| err.to_string())?;
+    if let Some(tray) = app.tray_by_id("main-tray") {
+        tray.set_menu(Some(menu)).map_err(|err| err.to_string())?;
+    }
+    Ok(())
+}
+
 fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
-    let open = MenuItem::with_id(app, "open", "打开 LinkDisk", true, None::<&str>)?;
-    let stop_share_item = MenuItem::with_id(app, "stop-share", "停止共享", true, None::<&str>)?;
-    let unmount = MenuItem::with_id(app, "unmount", "卸载", true, None::<&str>)?;
-    let quit = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&open, &stop_share_item, &unmount, &quit])?;
+    let locale = current_locale(app.handle());
+    let menu = tray_menu(app.handle(), &locale)?;
 
     TrayIconBuilder::with_id("main-tray")
         .icon(app.default_window_icon().unwrap().clone())
@@ -471,6 +519,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .manage(AppState {
             inner: Mutex::new(RuntimeState::default()),
+            locale: std::sync::Mutex::new(i18n::detect_locale()),
         })
         .invoke_handler(tauri::generate_handler![
             get_status,
@@ -479,7 +528,8 @@ pub fn run() {
             mount_invite,
             unmount_drive,
             open_drive,
-            open_url
+            open_url,
+            set_locale
         ])
         .setup(|app| {
             setup_tray(app)?;

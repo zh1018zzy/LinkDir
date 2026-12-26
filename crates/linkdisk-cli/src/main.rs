@@ -1,27 +1,20 @@
 //! LinkDisk 命令行：共享目录、用邀请码访问远程文件，以及挂载成本地盘符。
 
+mod i18n;
+
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::{bail, Context, Result};
-use clap::{Parser, Subcommand};
+use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
+use i18n::{t, tf, translate_backend};
 use linkdisk_core::{generate_token, Client, Invite, RemoteShare, ShareConfig, ShareRuntime};
 use linkdisk_mount::mount_share;
 use linkdisk_proto::DEFAULT_PORT;
 use tracing_subscriber::EnvFilter;
 
 #[derive(Debug, Parser)]
-#[command(
-    name = "linkdisk",
-    version,
-    about = "个人文件共享盘",
-    after_help = "\
-LinkDisk 使用 Apache-2.0。
-Windows 挂载使用 WinFsp - Windows File System Proxy, Copyright (C) Bill Zissimopoulos
-https://github.com/winfsp/winfsp
-Windows 版本还链接了 LGPL-3.0 的 winfsp Rust 绑定：https://github.com/SnowflakePowered/winfsp-rs
-第三方声明见 THIRD_PARTY_NOTICES.md。"
-)]
+#[command(name = "linkdisk", version, about = "个人文件共享盘")]
 struct Cli {
     #[command(subcommand)]
     command: Command,
@@ -128,13 +121,13 @@ async fn main() -> Result<()> {
         .with_target(false)
         .init();
 
-    match Cli::parse().command {
+    match parse_cli().command {
         Command::Share { path, port, token } => share(path, port, token).await,
         Command::Ls { invite, path } => {
             let mut client = connect(&invite).await?;
-            let entries = client.list(&path).await?;
+            let entries = client.list(&path).await.map_err(localize_error)?;
             if entries.is_empty() {
-                println!("(空目录)");
+                println!("{}", t("cli.emptyDir"));
             }
             for entry in entries {
                 let kind = if entry.is_dir { "dir " } else { "file" };
@@ -144,7 +137,7 @@ async fn main() -> Result<()> {
         }
         Command::Stat { invite, path } => {
             let mut client = connect(&invite).await?;
-            let entry = client.stat(&path).await?;
+            let entry = client.stat(&path).await.map_err(localize_error)?;
             println!("name: {}", entry.name);
             println!("path: {}", entry.path);
             println!("dir:  {}", entry.is_dir);
@@ -153,7 +146,7 @@ async fn main() -> Result<()> {
         }
         Command::Cat { invite, path } => {
             let mut client = connect(&invite).await?;
-            let data = client.read_all(&path).await?;
+            let data = client.read_all(&path).await.map_err(localize_error)?;
             let mut stdout = tokio::io::stdout();
             tokio::io::AsyncWriteExt::write_all(&mut stdout, &data).await?;
             Ok(())
@@ -172,8 +165,20 @@ async fn main() -> Result<()> {
                         .unwrap_or_else(|| "download.bin".into()),
                 )
             });
-            let bytes = client.download_to(&remote, &local).await?;
-            println!("已下载 {bytes} 字节 -> {}", local.display());
+            let bytes = client
+                .download_to(&remote, &local)
+                .await
+                .map_err(localize_error)?;
+            println!(
+                "{}",
+                tf(
+                    "cli.downloaded",
+                    &[
+                        ("bytes", &bytes.to_string()),
+                        ("path", &local.display().to_string())
+                    ]
+                )
+            );
             Ok(())
         }
         Command::Put {
@@ -188,27 +193,36 @@ async fn main() -> Result<()> {
                     .map(|value| value.to_string_lossy().to_string())
                     .unwrap_or_else(|| "upload.bin".into())
             });
-            let bytes = client.upload_from(&local, &remote).await?;
-            println!("已上传 {bytes} 字节 -> {remote}");
+            let bytes = client
+                .upload_from(&local, &remote)
+                .await
+                .map_err(localize_error)?;
+            println!(
+                "{}",
+                tf(
+                    "cli.uploaded",
+                    &[("bytes", &bytes.to_string()), ("path", &remote)]
+                )
+            );
             Ok(())
         }
         Command::Mkdir { invite, path } => {
             let mut client = connect(&invite).await?;
-            client.mkdir(&path).await?;
-            println!("已创建 {path}");
+            client.mkdir(&path).await.map_err(localize_error)?;
+            println!("{}", tf("cli.created", &[("path", &path)]));
             Ok(())
         }
         Command::Rm { invite, path } => {
             let mut client = connect(&invite).await?;
-            client.unlink(&path).await?;
-            println!("已移到共享端回收站: {path}");
+            client.unlink(&path).await.map_err(localize_error)?;
+            println!("{}", tf("cli.trashed", &[("path", &path)]));
             Ok(())
         }
         Command::Trash { invite } => {
             let mut client = connect(&invite).await?;
-            let entries = client.list_trash().await?;
+            let entries = client.list_trash().await.map_err(localize_error)?;
             if entries.is_empty() {
-                println!("(回收站是空的)");
+                println!("{}", t("cli.emptyTrashList"));
             }
             for entry in entries {
                 let kind = if entry.is_dir { "dir " } else { "file" };
@@ -221,40 +235,78 @@ async fn main() -> Result<()> {
         }
         Command::Restore { invite, id } => {
             let mut client = connect(&invite).await?;
-            let path = client.restore_trash(&id).await?;
-            println!("已还原到 {path}");
+            let path = client.restore_trash(&id).await.map_err(localize_error)?;
+            println!("{}", tf("cli.restored", &[("path", &path)]));
             Ok(())
         }
         Command::EmptyTrash { invite } => {
             let mut client = connect(&invite).await?;
-            client.empty_trash().await?;
-            println!("已清空共享端回收站。");
+            client.empty_trash().await.map_err(localize_error)?;
+            println!("{}", t("cli.trashEmptied"));
             Ok(())
         }
         Command::Mv { invite, from, to } => {
             let mut client = connect(&invite).await?;
-            client.rename(&from, &to).await?;
-            println!("已移动 {from} -> {to}");
+            client.rename(&from, &to).await.map_err(localize_error)?;
+            println!("{}", tf("cli.moved", &[("from", &from), ("to", &to)]));
             Ok(())
         }
         Command::Mount { invite, mountpoint } => mount_remote(&invite, &mountpoint).await,
     }
 }
 
+fn parse_cli() -> Cli {
+    let mut command = Cli::command();
+    localize_cli(&mut command);
+    let matches = command.get_matches();
+    Cli::from_arg_matches(&matches).unwrap_or_else(|err| err.exit())
+}
+
+fn localize_cli(command: &mut clap::Command) {
+    *command = command
+        .clone()
+        .about(t("cli.about"))
+        .after_help(t("cli.afterHelp"))
+        .mut_subcommand("share", |sub| {
+            sub.about(t("cli.share"))
+                .mut_arg("path", |arg| arg.help(t("cli.share.path")))
+                .mut_arg("port", |arg| arg.help(t("cli.share.port")))
+                .mut_arg("token", |arg| arg.help(t("cli.share.token")))
+        })
+        .mut_subcommand("ls", |sub| sub.about(t("cli.ls")))
+        .mut_subcommand("stat", |sub| sub.about(t("cli.stat")))
+        .mut_subcommand("cat", |sub| sub.about(t("cli.cat")))
+        .mut_subcommand("get", |sub| sub.about(t("cli.get")))
+        .mut_subcommand("put", |sub| sub.about(t("cli.put")))
+        .mut_subcommand("mkdir", |sub| sub.about(t("cli.mkdir")))
+        .mut_subcommand("rm", |sub| sub.about(t("cli.rm")))
+        .mut_subcommand("trash", |sub| sub.about(t("cli.trash")))
+        .mut_subcommand("restore", |sub| sub.about(t("cli.restore")))
+        .mut_subcommand("empty-trash", |sub| sub.about(t("cli.emptyTrash")))
+        .mut_subcommand("mv", |sub| sub.about(t("cli.mv")))
+        .mut_subcommand("mount", |sub| {
+            sub.about(t("cli.mount"))
+                .mut_arg("mountpoint", |arg| arg.help(t("cli.mount.mountpoint")))
+        });
+}
+
+fn localize_error(err: impl ToString) -> anyhow::Error {
+    anyhow::anyhow!(translate_backend(&err.to_string()))
+}
+
 async fn mount_remote(raw: &str, mountpoint: &str) -> Result<()> {
-    let invite = Invite::parse(raw)?;
+    let invite = Invite::parse(raw).map_err(localize_error)?;
     let share = RemoteShare::connect(invite, 4)
         .await
-        .context("无法连接共享端")?;
-    println!("已连接共享: {}", share.share_name);
+        .with_context(|| t("cli.connectFailed"))?;
+    println!("{}", tf("cli.connected", &[("name", &share.share_name)]));
     let mountpoint = normalize_mountpoint(mountpoint);
-    let handle = mount_share(Arc::new(share), &mountpoint)
-        .map_err(|err| anyhow::anyhow!(err.to_string()))?;
-    println!("已挂载到 {mountpoint}");
-    println!("现在可以像本地目录一样打开它。按 Ctrl+C 卸载。");
+    let handle = mount_share(Arc::new(share), &mountpoint).map_err(localize_error)?;
+    println!("{}", tf("cli.mounted", &[("mountpoint", &mountpoint)]));
+    println!("{}", t("cli.mountHint"));
     tokio::signal::ctrl_c().await?;
     handle.unmount();
-    println!("已卸载 {mountpoint}");
+    println!("{}", tf("cli.unmounted", &[("mountpoint", &mountpoint)]));
     Ok(())
 }
 
@@ -274,40 +326,56 @@ fn normalize_mountpoint(input: &str) -> String {
 
 async fn share(path: PathBuf, port: u16, token: Option<String>) -> Result<()> {
     if !path.exists() {
-        bail!("目录不存在: {}", path.display());
+        bail!(
+            "{}",
+            tf("cli.dirMissing", &[("path", &path.display().to_string())])
+        );
     }
     let token = token.unwrap_or_else(generate_token);
-    let config = ShareConfig::new(path, token, port)?;
+    let config = ShareConfig::new(path, token, port).map_err(localize_error)?;
     let runtime = ShareRuntime::start(config.clone())
         .await
-        .context("无法启动共享")?;
-    println!("共享目录: {}", config.root.display());
-    println!("监听端口: {}", runtime.tcp_addr().port());
+        .with_context(|| t("cli.shareStartFailed"))?;
+    println!(
+        "{}",
+        tf(
+            "cli.shareDir",
+            &[("path", &config.root.display().to_string())]
+        )
+    );
+    println!(
+        "{}",
+        tf(
+            "cli.listenPort",
+            &[("port", &runtime.tcp_addr().port().to_string())]
+        )
+    );
     if runtime.wan_ready() {
-        println!("跨网络邀请码（加密，可发给其他网络的设备）：");
+        println!("{}", t("cli.wanInvite"));
         if let Some(invite) = runtime.invites().first() {
             println!("  {invite}");
         }
-        println!("局域网邀请码：");
+        println!("{}", t("cli.lanInvite"));
         for invite in runtime.invites().iter().skip(1) {
             println!("  {invite}");
         }
     } else {
-        println!("其他设备请使用下面任一邀请码：");
+        println!("{}", t("cli.anyInvite"));
         for invite in runtime.invites() {
             println!("  {invite}");
         }
     }
-    println!("按 Ctrl+C 停止共享。");
+    println!("{}", t("cli.stopShareHint"));
     tokio::signal::ctrl_c().await?;
     runtime.stop().await;
-    println!("已停止共享。");
+    println!("{}", t("cli.shareStopped"));
     Ok(())
 }
 
 async fn connect(raw: &str) -> Result<Client> {
-    let invite = Invite::parse(raw)?;
-    Client::connect(&invite)
-        .await
-        .with_context(|| format!("无法连接 {}", invite.encode()))
+    let invite = Invite::parse(raw).map_err(localize_error)?;
+    let encoded = invite.encode();
+    Client::connect(&invite).await.with_context(|| {
+        tf("cli.connectInviteFailed", &[("invite", &encoded)])
+    })
 }

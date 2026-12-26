@@ -112,7 +112,7 @@ pub fn mount_windows(
 ) -> Result<WindowsMount, MountError> {
     prepare_winfsp_dll_path();
     let init = winfsp::winfsp_init()
-        .map_err(|err| MountError::Message(format!("无法初始化 WinFsp，请先安装 WinFsp：{err}")))?;
+        .map_err(|err| MountError::Message(format!("winfsp_init_failed:{err}")))?;
 
     let mut params = VolumeParams::new();
     params
@@ -131,11 +131,11 @@ pub fn mount_windows(
         runtime: fs_runtime_handle(),
     };
     let mut host: FileSystemHost<MountFs> = FileSystemHost::new(params, context)
-        .map_err(|err| MountError::Message(format!("创建文件系统失败: {err}")))?;
+        .map_err(|err| MountError::Message(format!("fs_create_failed:{err}")))?;
     host.mount(mountpoint.to_string())
-        .map_err(|err| MountError::Message(format!("挂载 {mountpoint} 失败: {err}")))?;
+        .map_err(|err| MountError::Message(format!("drive_mount_failed:{mountpoint}: {err}")))?;
     host.start()
-        .map_err(|err| MountError::Message(format!("启动挂载服务失败: {err}")))?;
+        .map_err(|err| MountError::Message(format!("mount_service_failed:{err}")))?;
     Ok(WindowsMount { host, _init: init })
 }
 

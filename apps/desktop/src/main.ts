@@ -1,6 +1,15 @@
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
+import {
+  detectLocale,
+  getLocale,
+  setLocale,
+  t,
+  translateBackend,
+  translateHint,
+  type Locale,
+} from "./i18n";
 
 interface ShareStatus {
   active: boolean;
@@ -24,17 +33,34 @@ interface AppStatus {
   defaultMountpoint: string;
 }
 
+type MessageState =
+  | { kind: "none" }
+  | { kind: "text"; key: string; vars?: Record<string, string | number>; error: boolean }
+  | { kind: "backend"; raw: string; error: boolean };
+
 const state = {
   folder: "",
   invite: "",
   mountpoint: "",
-  message: "",
-  error: false,
+  message: { kind: "none" } as MessageState,
 };
 
-function setMessage(message: string, error = false) {
-  state.message = message;
-  state.error = error;
+function setMessage(key: string, vars?: Record<string, string | number>, error = false) {
+  state.message = { kind: "text", key, vars, error };
+}
+
+function setBackendError(error: unknown) {
+  state.message = { kind: "backend", raw: String(error), error: true };
+}
+
+function currentMessage(): { text: string; error: boolean } {
+  if (state.message.kind === "text") {
+    return { text: t(state.message.key, state.message.vars), error: state.message.error };
+  }
+  if (state.message.kind === "backend") {
+    return { text: translateBackend(state.message.raw), error: true };
+  }
+  return { text: "", error: false };
 }
 
 async function refresh(): Promise<AppStatus> {
@@ -43,6 +69,14 @@ async function refresh(): Promise<AppStatus> {
 
 function currentMountpoint(status: AppStatus): string {
   return state.mountpoint || status.defaultMountpoint;
+}
+
+async function syncBackendLocale() {
+  try {
+    await invoke("set_locale", { locale: getLocale() });
+  } catch {
+    // 浏览器预览没有 Tauri 后端时忽略。
+  }
 }
 
 function render(status: AppStatus) {
@@ -54,14 +88,14 @@ function render(status: AppStatus) {
   const renderInvite = (invite: string) => `
         <div class="invite-item">
           <div class="invite-box">${invite}</div>
-          <button class="secondary" data-copy="${invite}">复制</button>
+          <button class="secondary" data-copy="${invite}">${t("share.copy")}</button>
         </div>`;
   const shareInvites = primaryInvite
     ? `${renderInvite(primaryInvite)}${
         otherInvites.length
-          ? `<details class="more-invites"><summary>其他地址（${otherInvites.length}）</summary>${otherInvites
-              .map(renderInvite)
-              .join("")}</details>`
+          ? `<details class="more-invites"><summary>${t("share.moreInvites", {
+              count: otherInvites.length,
+            })}</summary>${otherInvites.map(renderInvite).join("")}</details>`
           : ""
       }`
     : "";
@@ -74,70 +108,89 @@ function render(status: AppStatus) {
         )
         .join("")}</select>`
     : `<div class="row">
-          <input id="mount-path" placeholder="选择或粘贴挂载文件夹" value="${mountpoint}" ${
+          <input id="mount-path" placeholder="${t("mount.pathPlaceholder")}" value="${mountpoint}" ${
             status.mount.active ? "disabled" : ""
           } />
-          <button class="secondary" id="pick-mount" ${status.mount.active ? "disabled" : ""}>选择文件夹</button>
+          <button class="secondary" id="pick-mount" ${status.mount.active ? "disabled" : ""}>${t(
+            "mount.pickFolder",
+          )}</button>
         </div>`;
+
+  const message = currentMessage();
+  const locale = getLocale();
 
   root.innerHTML = `
     <div class="app">
       <header class="hero">
         <div>
           <h1>LinkDisk</h1>
-          <p>把另一台设备的文件夹挂成这台电脑上的盘。</p>
+          <p>${t("app.tagline")}</p>
         </div>
-        <div class="badge">${status.mount.active ? `已挂载 ${status.mount.mountpoint}` : "未挂载"}</div>
+        <div class="hero-side">
+          <label class="lang-switch">
+            <span>${t("lang.label")}</span>
+            <select id="locale-select">
+              <option value="zh-CN" ${locale === "zh-CN" ? "selected" : ""}>${t("lang.zh")}</option>
+              <option value="en" ${locale === "en" ? "selected" : ""}>${t("lang.en")}</option>
+            </select>
+          </label>
+          <div class="badge">${
+            status.mount.active
+              ? t("status.mounted", { mountpoint: status.mount.mountpoint || "" })
+              : t("status.unmounted")
+          }</div>
+        </div>
       </header>
 
       <section class="grid">
         <article class="card">
-          <h2>共享本机文件夹</h2>
-          <p class="hint">文件留在这台电脑。第一个邀请码走加密跨网连接，下面的地址用于局域网加密连接。</p>
-          <input id="share-path" placeholder="选择或粘贴要共享的文件夹路径" value="${state.folder || status.share.path || ""}" ${status.share.active ? "disabled" : ""} />
+          <h2>${t("share.title")}</h2>
+          <p class="hint">${t("share.hint")}</p>
+          <input id="share-path" placeholder="${t("share.pathPlaceholder")}" value="${state.folder || status.share.path || ""}" ${status.share.active ? "disabled" : ""} />
           <div class="row">
-            <button class="secondary" id="pick-folder" ${status.share.active ? "disabled" : ""}>选择文件夹</button>
+            <button class="secondary" id="pick-folder" ${status.share.active ? "disabled" : ""}>${t(
+              "share.pickFolder",
+            )}</button>
             ${
               status.share.active
-                ? `<button class="danger" id="stop-share">停止共享</button>`
-                : `<button id="start-share">开始共享</button>`
+                ? `<button class="danger" id="stop-share">${t("share.stop")}</button>`
+                : `<button id="start-share">${t("share.start")}</button>`
             }
           </div>
-          <div class="invite-list">${shareInvites || `<p class="hint">开始共享后会显示邀请码。</p>`}</div>
+          <div class="invite-list">${shareInvites || `<p class="hint">${t("share.invitesEmpty")}</p>`}</div>
         </article>
 
         <article class="card">
-          <h2>连接其他设备</h2>
-          <p class="hint">${
-            status.usesDriveLetters
-              ? "粘贴对方给你的邀请码，然后挂到一个空闲盘符。"
-              : "粘贴对方给你的邀请码，然后挂到一个空文件夹。"
-          }</p>
-          <input id="invite-input" placeholder="粘贴对方的邀请码" value="${state.invite}" />
+          <h2>${t("mount.title")}</h2>
+          <p class="hint">${status.usesDriveLetters ? t("mount.hintDrive") : t("mount.hintFolder")}</p>
+          <input id="invite-input" placeholder="${t("mount.invitePlaceholder")}" value="${state.invite}" />
           ${mountTarget}
           <div class="row">
             ${
               status.mount.active
-                ? `<button class="secondary" id="open-drive">打开 ${status.mount.mountpoint}</button>
-                   <button class="danger" id="unmount-drive">卸载</button>`
-                : `<button id="mount-drive">${status.usesDriveLetters ? "挂载到盘符" : "挂载到文件夹"}</button>`
+                ? `<button class="secondary" id="open-drive">${t("mount.open", {
+                    mountpoint: status.mount.mountpoint || "",
+                  })}</button>
+                   <button class="danger" id="unmount-drive">${t("mount.unmount")}</button>`
+                : `<button id="mount-drive">${
+                    status.usesDriveLetters ? t("mount.toDrive") : t("mount.toFolder")
+                  }</button>`
             }
           </div>
-          <p class="hint">${status.mountHint}</p>
+          <p class="hint">${translateHint(status.mountHint)}</p>
         </article>
       </section>
 
       <footer class="footer">
-        <span>关闭窗口后会继续留在托盘，共享和挂载不会中断。</span>
-        <span class="${state.error ? "error" : "ok"}">${state.message}</span>
+        <span>${t("footer.tray")}</span>
+        <span class="${message.error ? "error" : "ok"}">${message.text}</span>
       </footer>
       <p class="legal">
-        LinkDisk 使用 Apache-2.0。
-        Windows 挂载使用
+        ${t("legal.before")}
         <button class="linkish" data-open-url="https://github.com/winfsp/winfsp">WinFsp - Windows File System Proxy, Copyright (C) Bill Zissimopoulos</button>
-        ，以及 LGPL-3.0 的
+        ${t("legal.after")}
         <button class="linkish" data-open-url="https://github.com/SnowflakePowered/winfsp-rs">winfsp</button>
-        Rust 绑定。许可证文本随程序提供。
+        ${t("legal.end")}
       </p>
     </div>
   `;
@@ -146,13 +199,21 @@ function render(status: AppStatus) {
 }
 
 function bind(status: AppStatus) {
+  document.querySelector<HTMLSelectElement>("#locale-select")?.addEventListener("change", async (event) => {
+    const value = (event.target as HTMLSelectElement).value;
+    if (value !== "zh-CN" && value !== "en") return;
+    setLocale(value as Locale);
+    await syncBackendLocale();
+    render(await refresh());
+  });
+
   const sharePath = document.querySelector<HTMLInputElement>("#share-path");
   sharePath?.addEventListener("input", () => {
     state.folder = sharePath.value;
   });
 
   document.querySelector("#pick-folder")?.addEventListener("click", async () => {
-    const selected = await open({ directory: true, multiple: false, title: "选择要共享的文件夹" });
+    const selected = await open({ directory: true, multiple: false, title: t("dialog.pickShare") });
     if (typeof selected === "string") {
       state.folder = selected;
       render(await refresh());
@@ -162,12 +223,16 @@ function bind(status: AppStatus) {
   document.querySelector("#start-share")?.addEventListener("click", async () => {
     try {
       const folder = (sharePath?.value || state.folder).trim();
-      if (!folder) throw new Error("请先选择要共享的文件夹");
+      if (!folder) throw new Error(t("msg.needShareFolder"));
       state.folder = folder;
       await invoke("start_share", { path: folder });
-      setMessage("共享已开始，把邀请码发给另一台设备。");
+      setMessage("msg.shareStarted");
     } catch (error) {
-      setMessage(String(error), true);
+      if (error instanceof Error && error.message === t("msg.needShareFolder")) {
+        setMessage("msg.needShareFolder", undefined, true);
+      } else {
+        setBackendError(error);
+      }
     }
     render(await refresh());
   });
@@ -175,9 +240,9 @@ function bind(status: AppStatus) {
   document.querySelector("#stop-share")?.addEventListener("click", async () => {
     try {
       await invoke("stop_share");
-      setMessage("已停止共享。");
+      setMessage("msg.shareStopped");
     } catch (error) {
-      setMessage(String(error), true);
+      setBackendError(error);
     }
     render(await refresh());
   });
@@ -187,7 +252,7 @@ function bind(status: AppStatus) {
       const value = button.dataset.copy;
       if (!value) return;
       await writeText(value);
-      setMessage("邀请码已复制。");
+      setMessage("msg.inviteCopied");
       render(await refresh());
     });
   });
@@ -208,7 +273,7 @@ function bind(status: AppStatus) {
   });
 
   document.querySelector("#pick-mount")?.addEventListener("click", async () => {
-    const selected = await open({ directory: true, multiple: false, title: "选择挂载文件夹" });
+    const selected = await open({ directory: true, multiple: false, title: t("dialog.pickMount") });
     if (typeof selected === "string") {
       state.mountpoint = selected;
       render(await refresh());
@@ -217,13 +282,19 @@ function bind(status: AppStatus) {
 
   document.querySelector("#mount-drive")?.addEventListener("click", async () => {
     try {
-      if (!state.invite.trim()) throw new Error("请先粘贴邀请码");
+      if (!state.invite.trim()) throw new Error(t("msg.needInvite"));
       const mountpoint = currentMountpoint(status).trim();
-      if (!mountpoint) throw new Error("请先选择挂载位置");
+      if (!mountpoint) throw new Error(t("msg.needMountpoint"));
       await invoke("mount_invite", { invite: state.invite.trim(), mountpoint });
-      setMessage(`已挂载到 ${mountpoint}`);
+      setMessage("msg.mounted", { mountpoint });
     } catch (error) {
-      setMessage(String(error), true);
+      if (error instanceof Error && error.message === t("msg.needInvite")) {
+        setMessage("msg.needInvite", undefined, true);
+      } else if (error instanceof Error && error.message === t("msg.needMountpoint")) {
+        setMessage("msg.needMountpoint", undefined, true);
+      } else {
+        setBackendError(error);
+      }
     }
     render(await refresh());
   });
@@ -231,9 +302,9 @@ function bind(status: AppStatus) {
   document.querySelector("#unmount-drive")?.addEventListener("click", async () => {
     try {
       await invoke("unmount_drive");
-      setMessage("已卸载。");
+      setMessage("msg.unmounted");
     } catch (error) {
-      setMessage(String(error), true);
+      setBackendError(error);
     }
     render(await refresh());
   });
@@ -245,7 +316,7 @@ function bind(status: AppStatus) {
       try {
         await invoke("open_url", { url });
       } catch (error) {
-        setMessage(String(error), true);
+        setBackendError(error);
         render(await refresh());
       }
     });
@@ -255,29 +326,31 @@ function bind(status: AppStatus) {
     if (!status.mount.mountpoint) return;
     try {
       await invoke("open_drive", { mountpoint: status.mount.mountpoint });
-      setMessage(`已打开 ${status.mount.mountpoint}`);
+      setMessage("msg.opened", { mountpoint: status.mount.mountpoint });
     } catch (error) {
-      setMessage(String(error), true);
+      setBackendError(error);
     }
     render(await refresh());
   });
 }
 
 async function boot() {
+  setLocale(detectLocale());
+  await syncBackendLocale();
   try {
     const status = await refresh();
     state.mountpoint = status.defaultMountpoint;
     render(status);
   } catch (error) {
-    setMessage(String(error), true);
+    setBackendError(error);
     const root = document.querySelector<HTMLDivElement>("#app");
     if (root) {
       root.innerHTML = `
-        <p class="error">界面启动失败：${String(error)}</p>
+        <p class="error">${t("boot.failed", { error: translateBackend(String(error)) })}</p>
         <p class="legal">
-          LinkDisk 使用 Apache-2.0。
-          Windows 挂载使用 WinFsp - Windows File System Proxy, Copyright (C) Bill Zissimopoulos
-          （https://github.com/winfsp/winfsp），以及 LGPL-3.0 的 winfsp Rust 绑定。
+          ${t("legal.before")}
+          WinFsp - Windows File System Proxy, Copyright (C) Bill Zissimopoulos
+          （https://github.com/winfsp/winfsp）${t("legal.after")} winfsp ${t("legal.end")}
         </p>`;
     }
   }
