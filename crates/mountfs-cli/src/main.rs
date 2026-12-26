@@ -96,6 +96,8 @@ enum Command {
 
 #[tokio::main]
 async fn main() -> Result<()> {
+    // 命令行共享本身不需要 WinFsp，但挂载前要能从安装目录找到 DLL。
+    mountfs_mount::prepare_runtime();
     tracing_subscriber::fmt()
         .with_env_filter(EnvFilter::from_default_env().add_directive("mountfs=info".parse()?))
         .with_target(false)

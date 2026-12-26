@@ -3,6 +3,8 @@
 //! WinFsp 会在任意线程回调，因此文件上下文只能通过共享引用访问。
 //! 路径等可变状态放在 Mutex 里；真正的远程 IO 通过 Tokio Handle 阻塞等待。
 
+use std::os::windows::ffi::OsStrExt;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use mountfs_core::{CoreError, RemoteShare};
@@ -61,11 +63,50 @@ fn fs_runtime_handle() -> Handle {
         .clone()
 }
 
+#[link(name = "kernel32")]
+extern "system" {
+    fn SetDllDirectoryW(lp_path_name: *const u16) -> i32;
+}
+
+/// 安装后系统 PATH 通常不包含 WinFsp。延迟加载发生在首次挂载，必须先告诉加载器去官方 bin 目录找 DLL。
+pub fn prepare_winfsp_dll_path() {
+    static ONCE: OnceLock<()> = OnceLock::new();
+    ONCE.get_or_init(|| {
+        let Some(bin) = find_winfsp_bin() else {
+            return;
+        };
+        let wide: Vec<u16> = bin.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+        // SetDllDirectory 会把该目录加入后续 LoadLibrary 的搜索路径。
+        unsafe {
+            SetDllDirectoryW(wide.as_ptr());
+        }
+        let current = std::env::var_os("PATH").unwrap_or_default();
+        let mut paths = std::env::split_paths(&current).collect::<Vec<_>>();
+        if paths.iter().any(|path| path == &bin) {
+            return;
+        }
+        paths.insert(0, bin);
+        if let Ok(joined) = std::env::join_paths(paths) {
+            std::env::set_var("PATH", joined);
+        }
+    });
+}
+
+fn find_winfsp_bin() -> Option<PathBuf> {
+    [
+        PathBuf::from(r"C:\Program Files (x86)\WinFsp\bin"),
+        PathBuf::from(r"C:\Program Files\WinFsp\bin"),
+    ]
+    .into_iter()
+    .find(|path| path.is_dir())
+}
+
 /// 启动 WinFsp 并挂载到指定盘符。
 pub fn mount_windows(
     share: Arc<RemoteShare>,
     mountpoint: &str,
 ) -> Result<WindowsMount, MountError> {
+    prepare_winfsp_dll_path();
     let init = winfsp::winfsp_init()
         .map_err(|err| MountError::Message(format!("无法初始化 WinFsp，请先安装 WinFsp：{err}")))?;
 

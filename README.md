@@ -22,7 +22,7 @@
 
 ## 编译
 
-先进入项目根目录。`cargo` 会读取这里的 `Cargo.toml`，在其他目录直接执行会找不到项目。
+先进入项目根目录 `F:\web\mountfs`。`cargo` 会读取这里的 `Cargo.toml`，在其他目录直接执行会找不到项目。
 
 桌面客户端还需要 Node.js。Windows 普通 PowerShell 里，先生成一次本机编译配置：
 
@@ -56,7 +56,7 @@ cd apps\desktop
 npm run tauri -- build
 ```
 
-安装包在 `target/release/bundle/nsis/`。安装时如果本机还没有 WinFsp，会静默安装捆绑的驱动，并放行 `17420-17440` 端口。
+安装包在 `target/release/bundle/nsis/`。安装时如果本机还没有 WinFsp，会静默安装捆绑的驱动，并放行 `17420-17440` 端口。启动程序时会从 WinFsp 安装目录加载 `winfsp-x64.dll`，不需要把该目录加入 PATH。
 
 如果跳过配置脚本，常见报错是找不到 `libclang.dll`，或 `fatal error: 'excpt.h' file not found`。这是因为 clang 需要 LLVM，以及 MSVC / Windows SDK 的头文件和库路径。
 
@@ -90,11 +90,9 @@ cargo run -p mountfs-cli -- mount "192.168.1.8:17420#a1b2c3..." M:
 
 本机自测可把地址换成 `127.0.0.1`。按 Ctrl+C 卸载。
 
-挂载回调已放到独立运行时，远程访问超过 15 秒会超时返回，避免再把资源管理器或整个桌面卡住。
-
 也可以打开 MountFS 桌面窗口：一边选择文件夹并开始共享，另一边粘贴邀请码后挂到空闲盘符。关闭窗口不会停止共享或卸载，需要从托盘退出。
 
-本机自测时，共享和挂载可以在同一个桌面窗口里完成。
+本机自测时，共享和挂载可以在同一个桌面窗口里完成。若挂载后资源管理器或整个桌面卡住，先结束 MountFS 进程；当前版本已把挂载回调放到独立运行时，避免再把系统拖死。
 
 ## 命令
 

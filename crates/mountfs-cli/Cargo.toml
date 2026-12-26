@@ -11,6 +11,9 @@ description = "MountFS 命令行"
 name = "mountfs"
 path = "src/main.rs"
 
+[target.'cfg(windows)'.build-dependencies]
+winfsp = "0.13"
+
 [dependencies]
 anyhow.workspace = true
 clap.workspace = true

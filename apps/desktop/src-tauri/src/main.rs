@@ -2,5 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
+    // 必须在任何 WinFsp 调用之前准备 DLL 搜索路径；延迟加载后启动本身不再依赖 PATH。
+    mountfs_mount::prepare_runtime();
     mountfs_desktop_lib::run()
 }

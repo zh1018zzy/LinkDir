@@ -32,6 +32,12 @@ impl MountHandle {
     }
 }
 
+/// 让当前进程能找到 WinFsp 的 DLL。桌面端和命令行应在启动时调用。
+pub fn prepare_runtime() {
+    #[cfg(windows)]
+    windows::prepare_winfsp_dll_path();
+}
+
 /// 把已经连上的远程共享挂到 `mountpoint`，例如 `M:`。
 pub fn mount_share(share: Arc<RemoteShare>, mountpoint: &str) -> Result<MountHandle, MountError> {
     #[cfg(windows)]
