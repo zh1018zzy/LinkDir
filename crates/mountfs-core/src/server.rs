@@ -11,15 +11,17 @@ use crate::error::{CoreError, Result};
 use crate::fsops;
 use crate::invite::tokens_equal;
 use crate::path::normalize_rel_path;
+use crate::tls::{accept_tls, TlsIdentity};
 use crate::transport::SessionStream;
 
 /// 共享服务配置。
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct ShareConfig {
     pub root: PathBuf,
     pub token: String,
     pub bind: SocketAddr,
     pub share_name: String,
+    pub tls: TlsIdentity,
 }
 
 impl ShareConfig {
@@ -40,7 +42,12 @@ impl ShareConfig {
             token,
             bind: SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), port),
             share_name,
+            tls: TlsIdentity::generate()?,
         })
+    }
+
+    pub fn fingerprint(&self) -> &str {
+        self.tls.fingerprint()
     }
 }
 
@@ -49,13 +56,15 @@ pub async fn serve(config: ShareConfig) -> Result<()> {
     let listener = TcpListener::bind(config.bind).await?;
     let local = listener.local_addr()?;
     info!("共享已监听 {local}，根目录 {}", config.root.display());
+    let acceptor = config.tls.acceptor()?;
     let config = Arc::new(config);
 
     loop {
         let (stream, peer) = listener.accept().await?;
         let config = Arc::clone(&config);
+        let acceptor = acceptor.clone();
         tokio::spawn(async move {
-            if let Err(err) = handle_tcp_client(stream, config).await {
+            if let Err(err) = handle_tcp_client(stream, acceptor, config).await {
                 warn!("客户端 {peer} 结束: {err}");
             }
         });
@@ -68,13 +77,15 @@ pub async fn serve_on(
 ) -> Result<(SocketAddr, tokio::task::JoinHandle<Result<()>>)> {
     let listener = TcpListener::bind(config.bind).await?;
     let local = listener.local_addr()?;
+    let acceptor = config.tls.acceptor()?;
     let config = Arc::new(config);
     let handle = tokio::spawn(async move {
         loop {
             let (stream, peer) = listener.accept().await?;
             let config = Arc::clone(&config);
+            let acceptor = acceptor.clone();
             tokio::spawn(async move {
-                if let Err(err) = handle_tcp_client(stream, config).await {
+                if let Err(err) = handle_tcp_client(stream, acceptor, config).await {
                     warn!("客户端 {peer} 结束: {err}");
                 }
             });
@@ -83,8 +94,14 @@ pub async fn serve_on(
     Ok((local, handle))
 }
 
-async fn handle_tcp_client(stream: TcpStream, config: Arc<ShareConfig>) -> Result<()> {
-    handle_client(SessionStream::tcp(stream)?, config).await
+async fn handle_tcp_client(
+    stream: TcpStream,
+    acceptor: tokio_rustls::TlsAcceptor,
+    config: Arc<ShareConfig>,
+) -> Result<()> {
+    stream.set_nodelay(true)?;
+    let tls = accept_tls(&acceptor, stream).await?;
+    handle_client(SessionStream::lan_server(tls), config).await
 }
 
 pub(crate) async fn handle_client<S>(mut stream: S, config: Arc<ShareConfig>) -> Result<()>
@@ -229,6 +246,20 @@ fn handle_fs(root: &Path, body: Message, payload: Vec<u8>) -> Result<(Message, V
         Message::Unlink { path } => {
             let path = normalize_rel_path(&path)?;
             fsops::unlink_to_trash(root, &path)?;
+            Ok((Message::Ok, Vec::new()))
+        }
+        Message::ListTrash => Ok((
+            Message::ListTrashOk {
+                entries: fsops::list_trash(root)?,
+            },
+            Vec::new(),
+        )),
+        Message::RestoreTrash { id } => {
+            let path = fsops::restore_trash(root, &id)?;
+            Ok((Message::RestoreTrashOk { path }, Vec::new()))
+        }
+        Message::EmptyTrash => {
+            fsops::empty_trash(root)?;
             Ok((Message::Ok, Vec::new()))
         }
         Message::Hello { .. } => Err(CoreError::protocol(

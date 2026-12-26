@@ -75,7 +75,11 @@ pub fn prepare_winfsp_dll_path() {
         let Some(bin) = find_winfsp_bin() else {
             return;
         };
-        let wide: Vec<u16> = bin.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+        let wide: Vec<u16> = bin
+            .as_os_str()
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect();
         // SetDllDirectory 会把该目录加入后续 LoadLibrary 的搜索路径。
         unsafe {
             SetDllDirectoryW(wide.as_ptr());

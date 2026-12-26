@@ -8,7 +8,7 @@ use thiserror::Error;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 /// 协议版本。握手时双方必须一致。
-pub const PROTOCOL_VERSION: u16 = 1;
+pub const PROTOCOL_VERSION: u16 = 2;
 /// 默认监听端口。
 pub const DEFAULT_PORT: u16 = 17420;
 /// 单次读写的默认块大小。
@@ -90,6 +90,20 @@ pub enum Message {
     Unlink {
         path: String,
     },
+    /// 列出共享端回收站。
+    ListTrash,
+    ListTrashOk {
+        entries: Vec<TrashEntry>,
+    },
+    /// 把回收站中的一项恢复到原来的路径。
+    RestoreTrash {
+        id: String,
+    },
+    RestoreTrashOk {
+        path: String,
+    },
+    /// 清空共享端回收站。
+    EmptyTrash,
     Ok,
     Err {
         code: ErrorCode,
@@ -105,6 +119,17 @@ pub struct DirEntry {
     pub is_dir: bool,
     pub size: u64,
     pub modified_unix_ms: u64,
+}
+
+/// 回收站中的一项。`id` 用于还原，`original_path` 是删除前的相对路径。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct TrashEntry {
+    pub id: String,
+    pub name: String,
+    pub original_path: String,
+    pub is_dir: bool,
+    pub size: u64,
+    pub deleted_unix_ms: u64,
 }
 
 /// 可稳定返回给客户端的错误码。

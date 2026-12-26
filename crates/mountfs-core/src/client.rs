@@ -1,7 +1,8 @@
 use std::path::Path;
 
 use mountfs_proto::{
-    read_frame, write_frame, DirEntry, Envelope, Message, DEFAULT_CHUNK_SIZE, PROTOCOL_VERSION,
+    read_frame, write_frame, DirEntry, Envelope, Message, TrashEntry, DEFAULT_CHUNK_SIZE,
+    PROTOCOL_VERSION,
 };
 use tokio::fs::File;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -9,6 +10,7 @@ use tokio::net::TcpStream;
 
 use crate::error::{CoreError, Result};
 use crate::invite::{Invite, InviteTarget};
+use crate::tls::connect_tls;
 use crate::transport::SessionStream;
 use crate::wan::connect_wan;
 
@@ -22,9 +24,10 @@ pub struct Client {
 impl Client {
     pub async fn connect(invite: &Invite) -> Result<Self> {
         let mut stream = match &invite.target {
-            InviteTarget::Tcp(addr) => {
+            InviteTarget::Tcp { addr, fingerprint } => {
                 let tcp = TcpStream::connect(addr).await?;
-                SessionStream::tcp(tcp)?
+                tcp.set_nodelay(true)?;
+                SessionStream::lan_client(connect_tls(tcp, fingerprint).await?)
             }
             InviteTarget::Wan { ticket } => connect_wan(ticket).await?,
         };
@@ -196,6 +199,27 @@ impl Client {
             path: path.to_string(),
         })
         .await
+    }
+
+    pub async fn list_trash(&mut self) -> Result<Vec<TrashEntry>> {
+        match self.request(Message::ListTrash, &[]).await? {
+            (Message::ListTrashOk { entries }, _) => Ok(entries),
+            other => unexpected(other.0),
+        }
+    }
+
+    pub async fn restore_trash(&mut self, id: &str) -> Result<String> {
+        match self
+            .request(Message::RestoreTrash { id: id.to_string() }, &[])
+            .await?
+        {
+            (Message::RestoreTrashOk { path }, _) => Ok(path),
+            other => unexpected(other.0),
+        }
+    }
+
+    pub async fn empty_trash(&mut self) -> Result<()> {
+        self.expect_ok(Message::EmptyTrash).await
     }
 
     pub async fn download_to(&mut self, remote: &str, local: &Path) -> Result<u64> {

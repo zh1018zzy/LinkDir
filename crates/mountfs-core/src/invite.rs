@@ -2,16 +2,19 @@ use std::net::SocketAddr;
 
 use crate::error::{CoreError, Result};
 
-/// 邀请码可以指向局域网 TCP，也可以指向加密的跨网连接。
+/// 邀请码可以指向局域网 TLS，也可以指向加密的跨网连接。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum InviteTarget {
-    /// 兼容现有局域网 / Tailscale 地址：`host:port#token`
-    Tcp(SocketAddr),
+    /// 局域网地址：`host:port#token#fingerprint`
+    Tcp {
+        addr: SocketAddr,
+        fingerprint: String,
+    },
     /// 跨网邀请码：`iroh:<ticket>#token`
     Wan { ticket: String },
 }
 
-/// 邀请码。TCP 格式保持 `host:port#token`，跨网格式为 `iroh:<ticket>#token`。
+/// 邀请码。局域网格式为 `host:port#token#fingerprint`，跨网格式为 `iroh:<ticket>#token`。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Invite {
     pub target: InviteTarget,
@@ -19,9 +22,12 @@ pub struct Invite {
 }
 
 impl Invite {
-    pub fn tcp(addr: SocketAddr, token: impl Into<String>) -> Self {
+    pub fn tcp(addr: SocketAddr, token: impl Into<String>, fingerprint: impl Into<String>) -> Self {
         Self {
-            target: InviteTarget::Tcp(addr),
+            target: InviteTarget::Tcp {
+                addr,
+                fingerprint: fingerprint.into(),
+            },
             token: token.into(),
         }
     }
@@ -47,21 +53,26 @@ impl Invite {
             return Ok(Self::wan(ticket, token));
         }
 
-        let (addr_part, token) = raw
-            .split_once('#')
-            .ok_or_else(|| CoreError::Other("邀请码格式应为 host:port#token".into()))?;
-        if token.is_empty() {
-            return Err(CoreError::Other("邀请码缺少 token".into()));
+        let mut parts = raw.split('#');
+        let addr_part = parts.next().unwrap_or_default();
+        let token = parts.next().unwrap_or_default();
+        let fingerprint = parts.next().unwrap_or_default();
+        if parts.next().is_some() || token.is_empty() || fingerprint.is_empty() {
+            return Err(CoreError::Other(
+                "局域网邀请码格式应为 host:port#token#fingerprint".into(),
+            ));
         }
         let addr: SocketAddr = addr_part
             .parse()
             .map_err(|_| CoreError::Other(format!("无法解析共享地址: {addr_part}")))?;
-        Ok(Self::tcp(addr, token))
+        Ok(Self::tcp(addr, token, fingerprint))
     }
 
     pub fn encode(&self) -> String {
         match &self.target {
-            InviteTarget::Tcp(addr) => format!("{addr}#{}", self.token),
+            InviteTarget::Tcp { addr, fingerprint } => {
+                format!("{addr}#{}#{fingerprint}", self.token)
+            }
             InviteTarget::Wan { ticket } => format!("iroh:{ticket}#{}", self.token),
         }
     }
@@ -94,13 +105,28 @@ mod tests {
 
     #[test]
     fn parse_ipv4_invite() {
-        let invite = Invite::parse("127.0.0.1:17420#abcd").unwrap();
-        assert_eq!(invite.encode(), "127.0.0.1:17420#abcd");
+        let invite = Invite::parse(
+            "127.0.0.1:17420#abcd#0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        )
+        .unwrap();
+        assert_eq!(
+            invite.encode(),
+            "127.0.0.1:17420#abcd#0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+        );
         assert_eq!(invite.token, "abcd");
         match invite.target {
-            InviteTarget::Tcp(addr) => assert_eq!(addr.port(), 17420),
+            InviteTarget::Tcp { addr, fingerprint } => {
+                assert_eq!(addr.port(), 17420);
+                assert_eq!(fingerprint.len(), 64);
+            }
             InviteTarget::Wan { .. } => panic!("expected tcp invite"),
         }
+    }
+
+    #[test]
+    fn reject_legacy_lan_invite_without_fingerprint() {
+        let err = Invite::parse("127.0.0.1:17420#abcd").unwrap_err();
+        assert!(err.to_string().contains("fingerprint"));
     }
 
     #[test]

@@ -14,8 +14,14 @@ iroh = "1.7"
 iroh-tickets = "1"
 mountfs-proto.workspace = true
 rand.workspace = true
+rcgen = "0.14.12"
+rustls = { version = "0.23.49", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.11.3"
 thiserror.workspace = true
 tokio.workspace = true
+tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring", "tls12", "logging"] }
 tracing.workspace = true
 
 [dev-dependencies]

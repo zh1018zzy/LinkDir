@@ -58,7 +58,10 @@ struct AppStatus {
     share: ShareStatus,
     mount: MountStatus,
     drives: Vec<String>,
-    winfsp_ready: bool,
+    mount_ready: bool,
+    mount_hint: String,
+    uses_drive_letters: bool,
+    default_mountpoint: String,
 }
 
 #[tauri::command]
@@ -83,14 +86,18 @@ async fn get_status(state: tauri::State<'_, AppState>) -> Result<AppStatus, Stri
         )
     };
     // 盘符探测不能走 Path::exists，否则会进入刚挂上的 WinFsp 盘并把整机拖死。
-    let drives = tokio::task::spawn_blocking(free_drive_letters)
+    let drives = tokio::task::spawn_blocking(mount_choices)
         .await
-        .unwrap_or_else(|_| vec!["M:".into()]);
+        .unwrap_or_else(|_| vec![default_mountpoint()]);
+    let (mount_ready, mount_hint) = mount_runtime_status();
     Ok(AppStatus {
         share,
         mount,
         drives,
-        winfsp_ready: winfsp_ready(),
+        mount_ready,
+        mount_hint,
+        uses_drive_letters: cfg!(windows),
+        default_mountpoint: default_mountpoint(),
     })
 }
 
@@ -144,11 +151,12 @@ async fn mount_invite(
     {
         let inner = state.inner.lock().await;
         if inner.mount.is_some() {
-            return Err("已经挂载了一个盘符，请先卸载。".into());
+            return Err("已经挂载了一个位置，请先卸载。".into());
         }
     }
-    if !winfsp_ready() {
-        return Err("未检测到 WinFsp，无法挂载盘符。请重新运行安装包或先安装 WinFsp。".into());
+    let (mount_ready, mount_hint) = mount_runtime_status();
+    if !mount_ready {
+        return Err(mount_hint);
     }
 
     let parsed = Invite::parse(&invite).map_err(|err| err.to_string())?;
@@ -157,7 +165,7 @@ async fn mount_invite(
         .map_err(|err| format!("无法连接共享端: {err}"))?;
     let share_name = share.share_name.clone();
     let mountpoint = normalize_mountpoint(&mountpoint);
-    // 挂载会同步等待 WinFsp，放到阻塞线程，避免卡住界面命令队列。
+    // 挂载会同步等待系统驱动，放到阻塞线程，避免卡住界面命令队列。
     let mountpoint_for_task = mountpoint.clone();
     let handle =
         tokio::task::spawn_blocking(move || mount_share(Arc::new(share), &mountpoint_for_task))
@@ -170,7 +178,7 @@ async fn mount_invite(
         tokio::task::spawn_blocking(move || handle.unmount())
             .await
             .ok();
-        return Err("已经挂载了一个盘符，请先卸载。".into());
+        return Err("已经挂载了一个位置，请先卸载。".into());
     }
     inner.mount = Some(MountSession {
         mountpoint,
@@ -184,16 +192,12 @@ async fn mount_invite(
 #[tauri::command]
 fn open_drive(mountpoint: String) -> Result<(), String> {
     let mountpoint = normalize_mountpoint(&mountpoint);
-    let path = if mountpoint.ends_with(':') {
+    let path = if cfg!(windows) && mountpoint.ends_with(':') {
         format!("{mountpoint}\\")
     } else {
         mountpoint
     };
-    std::process::Command::new("explorer")
-        .arg(&path)
-        .spawn()
-        .map_err(|err| format!("无法打开 {path}: {err}"))?;
-    Ok(())
+    open_in_file_manager(&path).map_err(|err| format!("无法打开 {path}: {err}"))
 }
 
 #[tauri::command]
@@ -223,12 +227,41 @@ async fn pick_share_port() -> Result<u16, String> {
 
 fn normalize_mountpoint(input: &str) -> String {
     let trimmed = input.trim();
-    if trimmed.len() == 1 && trimmed.chars().next().unwrap().is_ascii_alphabetic() {
-        format!("{}:", trimmed.to_ascii_uppercase())
-    } else if trimmed.len() == 2 && trimmed.ends_with(':') {
-        trimmed.to_ascii_uppercase()
-    } else {
-        trimmed.to_string()
+    #[cfg(windows)]
+    {
+        if trimmed.len() == 1 && trimmed.chars().next().unwrap().is_ascii_alphabetic() {
+            return format!("{}:", trimmed.to_ascii_uppercase());
+        }
+        if trimmed.len() == 2 && trimmed.ends_with(':') {
+            return trimmed.to_ascii_uppercase();
+        }
+    }
+    trimmed.to_string()
+}
+
+fn default_mountpoint() -> String {
+    #[cfg(windows)]
+    {
+        free_drive_letters()
+            .into_iter()
+            .next()
+            .unwrap_or_else(|| "M:".into())
+    }
+    #[cfg(not(windows))]
+    {
+        let home = std::env::var("HOME").unwrap_or_else(|_| ".".into());
+        format!("{home}/MountFS")
+    }
+}
+
+fn mount_choices() -> Vec<String> {
+    #[cfg(windows)]
+    {
+        free_drive_letters()
+    }
+    #[cfg(not(windows))]
+    {
+        vec![default_mountpoint()]
     }
 }
 
@@ -262,6 +295,44 @@ fn logical_drive_mask() -> u32 {
     }
 }
 
+fn mount_runtime_status() -> (bool, String) {
+    #[cfg(windows)]
+    {
+        if winfsp_ready() {
+            (true, "已检测到 WinFsp，可以挂载盘符。".into())
+        } else {
+            (
+                false,
+                "未检测到 WinFsp。安装包会尝试自动安装，否则请先安装 WinFsp。".into(),
+            )
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        if fuse_ready() {
+            (true, "已检测到 macFUSE，可以挂载到文件夹。".into())
+        } else {
+            (
+                false,
+                "未检测到 macFUSE。请先安装 macFUSE 后再挂载。".into(),
+            )
+        }
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        if fuse_ready() {
+            (true, "已检测到 FUSE，可以挂载到文件夹。".into())
+        } else {
+            (false, "未检测到 FUSE。请先安装 fuse3 后再挂载。".into())
+        }
+    }
+    #[cfg(not(any(windows, unix)))]
+    {
+        (false, "当前系统还不支持挂载。".into())
+    }
+}
+
+#[cfg(windows)]
 fn winfsp_ready() -> bool {
     [
         r"C:\Program Files (x86)\WinFsp\bin\winfsp-x64.dll",
@@ -269,6 +340,35 @@ fn winfsp_ready() -> bool {
     ]
     .iter()
     .any(|path| std::path::Path::new(path).exists())
+}
+
+#[cfg(unix)]
+fn fuse_ready() -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        std::path::Path::new("/Library/Filesystems/macfuse.fs").exists()
+            || std::path::Path::new("/usr/local/lib/libfuse.2.dylib").exists()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        std::path::Path::new("/dev/fuse").exists()
+    }
+}
+
+fn open_in_file_manager(path: &str) -> std::io::Result<()> {
+    #[cfg(windows)]
+    {
+        std::process::Command::new("explorer").arg(path).spawn()?;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open").arg(path).spawn()?;
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        std::process::Command::new("xdg-open").arg(path).spawn()?;
+    }
+    Ok(())
 }
 
 fn show_main(app: &AppHandle) {
@@ -282,7 +382,7 @@ fn show_main(app: &AppHandle) {
 fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
     let open = MenuItem::with_id(app, "open", "打开 MountFS", true, None::<&str>)?;
     let stop_share_item = MenuItem::with_id(app, "stop-share", "停止共享", true, None::<&str>)?;
-    let unmount = MenuItem::with_id(app, "unmount", "卸载盘符", true, None::<&str>)?;
+    let unmount = MenuItem::with_id(app, "unmount", "卸载", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&open, &stop_share_item, &unmount, &quit])?;
 

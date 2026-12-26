@@ -35,6 +35,7 @@ impl ShareRuntime {
             wan.as_ref().map(|item| item.ticket.as_str()),
             tcp_addr.port(),
             &token,
+            config.fingerprint(),
         );
         Ok(Self {
             invites,
@@ -64,13 +65,13 @@ impl ShareRuntime {
     }
 }
 
-fn build_invites(ticket: Option<&str>, port: u16, token: &str) -> Vec<String> {
+fn build_invites(ticket: Option<&str>, port: u16, token: &str, fingerprint: &str) -> Vec<String> {
     let mut invites = Vec::new();
     if let Some(ticket) = ticket {
         invites.push(Invite::wan(ticket, token).encode());
     }
     for ip in local_ipv4_addrs() {
-        invites.push(Invite::tcp(SocketAddr::from((ip, port)), token).encode());
+        invites.push(Invite::tcp(SocketAddr::from((ip, port)), token, fingerprint).encode());
     }
     invites
 }

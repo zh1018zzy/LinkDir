@@ -75,6 +75,22 @@ enum Command {
         invite: String,
         path: String,
     },
+    /// 列出共享端回收站
+    Trash {
+        #[arg(env = "MOUNTFS_INVITE")]
+        invite: String,
+    },
+    /// 把回收站中的一项还原到原来的路径
+    Restore {
+        #[arg(env = "MOUNTFS_INVITE")]
+        invite: String,
+        id: String,
+    },
+    /// 清空共享端回收站
+    EmptyTrash {
+        #[arg(env = "MOUNTFS_INVITE")]
+        invite: String,
+    },
     /// 重命名或移动远程路径
     Mv {
         #[arg(env = "MOUNTFS_INVITE")]
@@ -176,6 +192,33 @@ async fn main() -> Result<()> {
             let mut client = connect(&invite).await?;
             client.unlink(&path).await?;
             println!("已移到共享端回收站: {path}");
+            Ok(())
+        }
+        Command::Trash { invite } => {
+            let mut client = connect(&invite).await?;
+            let entries = client.list_trash().await?;
+            if entries.is_empty() {
+                println!("(回收站是空的)");
+            }
+            for entry in entries {
+                let kind = if entry.is_dir { "dir " } else { "file" };
+                println!(
+                    "{kind} {:>10}  {}  {}  -> {}",
+                    entry.size, entry.id, entry.name, entry.original_path
+                );
+            }
+            Ok(())
+        }
+        Command::Restore { invite, id } => {
+            let mut client = connect(&invite).await?;
+            let path = client.restore_trash(&id).await?;
+            println!("已还原到 {path}");
+            Ok(())
+        }
+        Command::EmptyTrash { invite } => {
+            let mut client = connect(&invite).await?;
+            client.empty_trash().await?;
+            println!("已清空共享端回收站。");
             Ok(())
         }
         Command::Mv { invite, from, to } => {

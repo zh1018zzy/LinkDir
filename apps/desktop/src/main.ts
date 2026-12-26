@@ -18,13 +18,16 @@ interface AppStatus {
   share: ShareStatus;
   mount: MountStatus;
   drives: string[];
-  winfspReady: boolean;
+  mountReady: boolean;
+  mountHint: string;
+  usesDriveLetters: boolean;
+  defaultMountpoint: string;
 }
 
 const state = {
   folder: "",
   invite: "",
-  drive: "M:",
+  mountpoint: "",
   message: "",
   error: false,
 };
@@ -38,10 +41,15 @@ async function refresh(): Promise<AppStatus> {
   return invoke<AppStatus>("get_status");
 }
 
+function currentMountpoint(status: AppStatus): string {
+  return state.mountpoint || status.defaultMountpoint;
+}
+
 function render(status: AppStatus) {
   const root = document.querySelector<HTMLDivElement>("#app");
   if (!root) return;
 
+  const mountpoint = currentMountpoint(status);
   const [primaryInvite, ...otherInvites] = status.share.invites;
   const renderInvite = (invite: string) => `
         <div class="invite-item">
@@ -58,12 +66,19 @@ function render(status: AppStatus) {
       }`
     : "";
 
-  const driveOptions = status.drives
-    .map(
-      (drive) =>
-        `<option value="${drive}" ${drive === state.drive ? "selected" : ""}>${drive}</option>`,
-    )
-    .join("");
+  const mountTarget = status.usesDriveLetters
+    ? `<select id="drive-select">${status.drives
+        .map(
+          (drive) =>
+            `<option value="${drive}" ${drive === mountpoint ? "selected" : ""}>${drive}</option>`,
+        )
+        .join("")}</select>`
+    : `<div class="row">
+          <input id="mount-path" placeholder="选择或粘贴挂载文件夹" value="${mountpoint}" ${
+            status.mount.active ? "disabled" : ""
+          } />
+          <button class="secondary" id="pick-mount" ${status.mount.active ? "disabled" : ""}>选择文件夹</button>
+        </div>`;
 
   root.innerHTML = `
     <div class="app">
@@ -78,7 +93,7 @@ function render(status: AppStatus) {
       <section class="grid">
         <article class="card">
           <h2>共享本机文件夹</h2>
-          <p class="hint">文件留在这台电脑。第一个邀请码走加密跨网连接，下面的地址用于局域网。</p>
+          <p class="hint">文件留在这台电脑。第一个邀请码走加密跨网连接，下面的地址用于局域网加密连接。</p>
           <input id="share-path" placeholder="选择或粘贴要共享的文件夹路径" value="${state.folder || status.share.path || ""}" ${status.share.active ? "disabled" : ""} />
           <div class="row">
             <button class="secondary" id="pick-folder" ${status.share.active ? "disabled" : ""}>选择文件夹</button>
@@ -93,22 +108,22 @@ function render(status: AppStatus) {
 
         <article class="card">
           <h2>连接其他设备</h2>
-          <p class="hint">粘贴对方给你的邀请码，然后挂到一个空闲盘符。</p>
+          <p class="hint">${
+            status.usesDriveLetters
+              ? "粘贴对方给你的邀请码，然后挂到一个空闲盘符。"
+              : "粘贴对方给你的邀请码，然后挂到一个空文件夹。"
+          }</p>
           <input id="invite-input" placeholder="粘贴对方的邀请码" value="${state.invite}" />
-          <select id="drive-select">${driveOptions}</select>
+          ${mountTarget}
           <div class="row">
             ${
               status.mount.active
                 ? `<button class="secondary" id="open-drive">打开 ${status.mount.mountpoint}</button>
                    <button class="danger" id="unmount-drive">卸载</button>`
-                : `<button id="mount-drive">挂载到盘符</button>`
+                : `<button id="mount-drive">${status.usesDriveLetters ? "挂载到盘符" : "挂载到文件夹"}</button>`
             }
           </div>
-          <p class="hint">${
-            status.winfspReady
-              ? "已检测到 WinFsp，可以挂载盘符。"
-              : "未检测到 WinFsp。安装包会尝试自动安装，否则请先安装 WinFsp。"
-          }</p>
+          <p class="hint">${status.mountHint}</p>
         </article>
       </section>
 
@@ -176,14 +191,29 @@ function bind(status: AppStatus) {
 
   const driveSelect = document.querySelector<HTMLSelectElement>("#drive-select");
   driveSelect?.addEventListener("change", () => {
-    state.drive = driveSelect.value;
+    state.mountpoint = driveSelect.value;
+  });
+
+  const mountPath = document.querySelector<HTMLInputElement>("#mount-path");
+  mountPath?.addEventListener("input", () => {
+    state.mountpoint = mountPath.value;
+  });
+
+  document.querySelector("#pick-mount")?.addEventListener("click", async () => {
+    const selected = await open({ directory: true, multiple: false, title: "选择挂载文件夹" });
+    if (typeof selected === "string") {
+      state.mountpoint = selected;
+      render(await refresh());
+    }
   });
 
   document.querySelector("#mount-drive")?.addEventListener("click", async () => {
     try {
       if (!state.invite.trim()) throw new Error("请先粘贴邀请码");
-      await invoke("mount_invite", { invite: state.invite.trim(), mountpoint: state.drive });
-      setMessage(`已挂载到 ${state.drive}`);
+      const mountpoint = currentMountpoint(status).trim();
+      if (!mountpoint) throw new Error("请先选择挂载位置");
+      await invoke("mount_invite", { invite: state.invite.trim(), mountpoint });
+      setMessage(`已挂载到 ${mountpoint}`);
     } catch (error) {
       setMessage(String(error), true);
     }
@@ -193,7 +223,7 @@ function bind(status: AppStatus) {
   document.querySelector("#unmount-drive")?.addEventListener("click", async () => {
     try {
       await invoke("unmount_drive");
-      setMessage("已卸载盘符。");
+      setMessage("已卸载。");
     } catch (error) {
       setMessage(String(error), true);
     }
@@ -214,7 +244,9 @@ function bind(status: AppStatus) {
 
 async function boot() {
   try {
-    render(await refresh());
+    const status = await refresh();
+    state.mountpoint = status.defaultMountpoint;
+    render(status);
   } catch (error) {
     setMessage(String(error), true);
     const root = document.querySelector<HTMLDivElement>("#app");
