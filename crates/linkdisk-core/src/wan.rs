@@ -19,7 +19,7 @@ use crate::server::{handle_client, ShareConfig};
 use crate::transport::SessionStream;
 
 /// 应用层协议名。双方必须一致，否则握手失败。
-pub const ALPN: &[u8] = b"mountfs/1";
+pub const ALPN: &[u8] = b"linkdisk/1";
 
 const ONLINE_TIMEOUT: Duration = Duration::from_secs(8);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);

@@ -1,4 +1,4 @@
-use mountfs_proto::ErrorCode;
+use linkdisk_proto::ErrorCode;
 use thiserror::Error;
 
 /// 核心层错误。能映射到协议错误码的，会原样回给客户端。
@@ -9,7 +9,7 @@ pub enum CoreError {
     #[error("网络错误: {0}")]
     Io(#[from] std::io::Error),
     #[error("协议错误: {0}")]
-    Proto(#[from] mountfs_proto::ProtoError),
+    Proto(#[from] linkdisk_proto::ProtoError),
     #[error("{0}")]
     Other(String),
 }

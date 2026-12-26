@@ -3,7 +3,7 @@ use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use mountfs_proto::{DirEntry, ErrorCode, TrashEntry, DEFAULT_CHUNK_SIZE};
+use linkdisk_proto::{DirEntry, ErrorCode, TrashEntry, DEFAULT_CHUNK_SIZE};
 use serde::{Deserialize, Serialize};
 
 use crate::error::{CoreError, Result};

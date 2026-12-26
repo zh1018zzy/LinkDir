@@ -1,15 +1,15 @@
 [package]
-name = "mountfs-mount"
+name = "linkdisk-mount"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
-description = "MountFS 系统盘挂载"
+description = "LinkDisk 系统盘挂载"
 
 [dependencies]
-mountfs-core.workspace = true
-mountfs-proto.workspace = true
+linkdisk-core.workspace = true
+linkdisk-proto.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 tracing.workspace = true

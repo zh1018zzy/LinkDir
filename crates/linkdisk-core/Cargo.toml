@@ -1,18 +1,18 @@
 [package]
-name = "mountfs-core"
+name = "linkdisk-core"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
-description = "MountFS 共享服务与客户端"
+description = "LinkDisk 共享服务与客户端"
 
 [dependencies]
 hex.workspace = true
 if-addrs = "0.13"
 iroh = "1.7"
 iroh-tickets = "1"
-mountfs-proto.workspace = true
+linkdisk-proto.workspace = true
 rand.workspace = true
 rcgen = "0.14.12"
 rustls = { version = "0.23.49", default-features = false, features = ["ring", "std", "tls12", "logging"] }

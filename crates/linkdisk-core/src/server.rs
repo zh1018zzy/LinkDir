@@ -2,7 +2,7 @@ use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use mountfs_proto::{read_frame, write_frame, Envelope, ErrorCode, Message, PROTOCOL_VERSION};
+use linkdisk_proto::{read_frame, write_frame, Envelope, ErrorCode, Message, PROTOCOL_VERSION};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::{TcpListener, TcpStream};
 use tracing::{info, warn};
@@ -153,7 +153,7 @@ where
     loop {
         let (request, payload) = match read_frame(&mut stream).await {
             Ok(frame) => frame,
-            Err(mountfs_proto::ProtoError::Io(err))
+            Err(linkdisk_proto::ProtoError::Io(err))
                 if err.kind() == std::io::ErrorKind::UnexpectedEof =>
             {
                 return Ok(());

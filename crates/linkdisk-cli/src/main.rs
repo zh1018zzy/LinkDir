@@ -1,17 +1,17 @@
-//! MountFS 命令行：共享目录、用邀请码访问远程文件，以及挂载成本地盘符。
+//! LinkDisk 命令行：共享目录、用邀请码访问远程文件，以及挂载成本地盘符。
 
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::{bail, Context, Result};
 use clap::{Parser, Subcommand};
-use mountfs_core::{generate_token, Client, Invite, RemoteShare, ShareConfig, ShareRuntime};
-use mountfs_mount::mount_share;
-use mountfs_proto::DEFAULT_PORT;
+use linkdisk_core::{generate_token, Client, Invite, RemoteShare, ShareConfig, ShareRuntime};
+use linkdisk_mount::mount_share;
+use linkdisk_proto::DEFAULT_PORT;
 use tracing_subscriber::EnvFilter;
 
 #[derive(Debug, Parser)]
-#[command(name = "mountfs", version, about = "个人文件共享盘")]
+#[command(name = "linkdisk", version, about = "个人文件共享盘")]
 struct Cli {
     #[command(subcommand)]
     command: Command,
@@ -32,79 +32,79 @@ enum Command {
     },
     /// 列出远程目录
     Ls {
-        #[arg(env = "MOUNTFS_INVITE")]
+        #[arg(env = "LINKDISK_INVITE")]
         invite: String,
         #[arg(default_value = "")]
         path: String,
     },
     /// 查看远程路径信息
     Stat {
-        #[arg(env = "MOUNTFS_INVITE")]
+        #[arg(env = "LINKDISK_INVITE")]
         invite: String,
         path: String,
     },
     /// 输出远程文件内容
     Cat {
-        #[arg(env = "MOUNTFS_INVITE")]
+        #[arg(env = "LINKDISK_INVITE")]
         invite: String,
         path: String,
     },
     /// 下载远程文件
     Get {
-        #[arg(env = "MOUNTFS_INVITE")]
+        #[arg(env = "LINKDISK_INVITE")]
         invite: String,
         remote: String,
         local: Option<PathBuf>,
     },
     /// 上传本地文件
     Put {
-        #[arg(env = "MOUNTFS_INVITE")]
+        #[arg(env = "LINKDISK_INVITE")]
         invite: String,
         local: PathBuf,
         remote: Option<String>,
     },
     /// 创建远程目录
     Mkdir {
-        #[arg(env = "MOUNTFS_INVITE")]
+        #[arg(env = "LINKDISK_INVITE")]
         invite: String,
         path: String,
     },
     /// 删除远程路径到共享端回收站
     Rm {
-        #[arg(env = "MOUNTFS_INVITE")]
+        #[arg(env = "LINKDISK_INVITE")]
         invite: String,
         path: String,
     },
     /// 列出共享端回收站
     Trash {
-        #[arg(env = "MOUNTFS_INVITE")]
+        #[arg(env = "LINKDISK_INVITE")]
         invite: String,
     },
     /// 把回收站中的一项还原到原来的路径
     Restore {
-        #[arg(env = "MOUNTFS_INVITE")]
+        #[arg(env = "LINKDISK_INVITE")]
         invite: String,
         id: String,
     },
     /// 清空共享端回收站
     EmptyTrash {
-        #[arg(env = "MOUNTFS_INVITE")]
+        #[arg(env = "LINKDISK_INVITE")]
         invite: String,
     },
     /// 重命名或移动远程路径
     Mv {
-        #[arg(env = "MOUNTFS_INVITE")]
+        #[arg(env = "LINKDISK_INVITE")]
         invite: String,
         from: String,
         to: String,
     },
     /// 把远程共享挂载成本地盘符
     Mount {
-        #[arg(env = "MOUNTFS_INVITE")]
+        #[arg(env = "LINKDISK_INVITE")]
         invite: String,
         /// Windows 盘符，例如 M:；macOS / Linux 为挂载目录
         #[cfg_attr(windows, arg(default_value = "M:"))]
-        #[cfg_attr(not(windows), arg(default_value = "mountfs"))]
+        #[cfg_attr(not(windows), arg(default_value = "linkdisk"))]
         mountpoint: String,
     },
 }
@@ -112,9 +112,9 @@ enum Command {
 #[tokio::main]
 async fn main() -> Result<()> {
     // 命令行共享本身不需要 WinFsp，但挂载前要能从安装目录找到 DLL。
-    mountfs_mount::prepare_runtime();
+    linkdisk_mount::prepare_runtime();
     tracing_subscriber::fmt()
-        .with_env_filter(EnvFilter::from_default_env().add_directive("mountfs=info".parse()?))
+        .with_env_filter(EnvFilter::from_default_env().add_directive("linkdisk=info".parse()?))
         .with_target(false)
         .init();
 

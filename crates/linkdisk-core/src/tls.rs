@@ -28,7 +28,7 @@ impl TlsIdentity {
     pub fn generate() -> Result<Self> {
         install_provider();
         let CertifiedKey { cert, signing_key } =
-            generate_simple_self_signed(vec!["mountfs.local".into()])
+            generate_simple_self_signed(vec!["linkdisk.local".into()])
                 .map_err(|err| CoreError::Other(format!("无法生成局域网证书: {err}")))?;
         let cert_der = cert.der().as_ref().to_vec();
         Ok(Self {
@@ -70,7 +70,7 @@ pub async fn connect_tls(
         .with_custom_certificate_verifier(Arc::new(PinnedCertVerifier { expected }))
         .with_no_client_auth();
     let connector = TlsConnector::from(Arc::new(config));
-    let server_name = ServerName::try_from("mountfs.local")
+    let server_name = ServerName::try_from("linkdisk.local")
         .map_err(|err| CoreError::Other(format!("无效的 TLS 名称: {err}")))?;
     connector
         .connect(server_name, stream)

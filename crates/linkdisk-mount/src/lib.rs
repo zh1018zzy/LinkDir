@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use mountfs_core::RemoteShare;
+use linkdisk_core::RemoteShare;
 use thiserror::Error;
 
 #[cfg(windows)]

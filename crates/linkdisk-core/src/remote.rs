@@ -1,7 +1,7 @@
 use std::future::Future;
 use std::pin::Pin;
 
-use mountfs_proto::{DirEntry, TrashEntry, DEFAULT_CHUNK_SIZE};
+use linkdisk_proto::{DirEntry, TrashEntry, DEFAULT_CHUNK_SIZE};
 use tokio::sync::Mutex;
 
 use crate::client::Client;

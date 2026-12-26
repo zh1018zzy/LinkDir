@@ -1,4 +1,4 @@
-//! MountFS Phase 1 线协议。
+//! LinkDisk Phase 1 线协议。
 //!
 //! 每条消息都是：`u32le json_len` + JSON + `u32le payload_len` + payload。
 //! 文件读写把原始字节放在 payload 里，避免把二进制塞进 JSON。

@@ -1,11 +1,11 @@
 [package]
-name = "mountfs-proto"
+name = "linkdisk-proto"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
-description = "MountFS 文件共享协议"
+description = "LinkDisk 文件共享协议"
 
 [dependencies]
 serde.workspace = true

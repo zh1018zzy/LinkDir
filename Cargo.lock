@@ -2992,6 +2992,84 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "91d3c7928816ab9ebef4682f0ade7e64c74f0ecd50428cef4eeaa5aa62155307"
 
 [[package]]
+name = "linkdisk-cli"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "linkdisk-core",
+ "linkdisk-mount",
+ "linkdisk-proto",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+ "winfsp",
+]
+
+[[package]]
+name = "linkdisk-core"
+version = "0.1.0"
+dependencies = [
+ "hex",
+ "if-addrs",
+ "iroh",
+ "iroh-tickets",
+ "linkdisk-proto",
+ "rand 0.8.8",
+ "rcgen",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror 2.0.24",
+ "tokio",
+ "tokio-rustls",
+ "tracing",
+]
+
+[[package]]
+name = "linkdisk-desktop"
+version = "0.1.0"
+dependencies = [
+ "linkdisk-core",
+ "linkdisk-mount",
+ "linkdisk-proto",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-clipboard-manager",
+ "tauri-plugin-dialog",
+ "tauri-plugin-opener",
+ "tokio",
+ "winfsp",
+]
+
+[[package]]
+name = "linkdisk-mount"
+version = "0.1.0"
+dependencies = [
+ "fuser",
+ "libc",
+ "linkdisk-core",
+ "linkdisk-proto",
+ "thiserror 2.0.24",
+ "tokio",
+ "tracing",
+ "winfsp",
+]
+
+[[package]]
+name = "linkdisk-proto"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.24",
+ "tokio",
+]
+
+[[package]]
 name = "linux-raw-sys"
 version = "0.12.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3189,84 +3267,6 @@ dependencies = [
  "hybrid-array",
  "num-traits",
  "zeroize",
-]
-
-[[package]]
-name = "mountfs-cli"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "clap",
- "mountfs-core",
- "mountfs-mount",
- "mountfs-proto",
- "tokio",
- "tracing",
- "tracing-subscriber",
- "winfsp",
-]
-
-[[package]]
-name = "mountfs-core"
-version = "0.1.0"
-dependencies = [
- "hex",
- "if-addrs",
- "iroh",
- "iroh-tickets",
- "mountfs-proto",
- "rand 0.8.8",
- "rcgen",
- "rustls",
- "serde",
- "serde_json",
- "sha2",
- "thiserror 2.0.24",
- "tokio",
- "tokio-rustls",
- "tracing",
-]
-
-[[package]]
-name = "mountfs-desktop"
-version = "0.1.0"
-dependencies = [
- "mountfs-core",
- "mountfs-mount",
- "mountfs-proto",
- "serde",
- "serde_json",
- "tauri",
- "tauri-build",
- "tauri-plugin-clipboard-manager",
- "tauri-plugin-dialog",
- "tauri-plugin-opener",
- "tokio",
- "winfsp",
-]
-
-[[package]]
-name = "mountfs-mount"
-version = "0.1.0"
-dependencies = [
- "fuser",
- "libc",
- "mountfs-core",
- "mountfs-proto",
- "thiserror 2.0.24",
- "tokio",
- "tracing",
- "winfsp",
-]
-
-[[package]]
-name = "mountfs-proto"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
- "thiserror 2.0.24",
- "tokio",
 ]
 
 [[package]]

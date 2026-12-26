@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use mountfs_proto::{
+use linkdisk_proto::{
     read_frame, write_frame, DirEntry, Envelope, Message, TrashEntry, DEFAULT_CHUNK_SIZE,
     PROTOCOL_VERSION,
 };

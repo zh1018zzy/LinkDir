@@ -1,4 +1,6 @@
-# MountFS
+# LinkDisk
+
+Share a folder you can mount anywhere.
 
 开源的个人文件共享盘：一台设备共享本地目录，其他设备把它挂成类似本地盘来用。文件始终留在共享端，不先同步再打开。
 
@@ -6,9 +8,9 @@
 
 ## 能做什么
 
-- `mountfs share <目录>`：把本机目录共享出去，打印邀请码
+- `linkdisk share <目录>`：把本机目录共享出去，打印邀请码
 - 另一台机器用邀请码列目录、读文件、写回、建目录、改名、删除
-- `mountfs mount <邀请码>`：把远程共享挂到本机
+- `linkdisk mount <邀请码>`：把远程共享挂到本机
 - 桌面客户端：选择文件夹共享、复制邀请码、挂载/卸载；关闭窗口后留在托盘
 - 删除进入共享端回收站，可用 `trash` / `restore` / `empty-trash` 查看、还原或清空
 - 路径被限制在共享根目录内，不能用 `..` 逃出共享范围
@@ -25,7 +27,7 @@
 
 ## 编译
 
-先进入项目根目录 `F:\web\mountfs`。`cargo` 会读取这里的 `Cargo.toml`，在其他目录直接执行会找不到项目。
+先进入项目根目录。`cargo` 会读取这里的 `Cargo.toml`，在其他目录直接执行会找不到项目。
 
 桌面客户端还需要 Node.js。Windows 普通 PowerShell 里，先生成一次本机编译配置：
 
@@ -42,7 +44,7 @@ cargo test --workspace
 
 `cargo test --workspace` 也必须在项目根目录执行。跨网测试会访问公共中继。
 
-可执行文件在 `target/release/mountfs`。
+可执行文件在 `target/release/linkdisk`。
 
 开发桌面界面：
 
@@ -68,7 +70,7 @@ npm run tauri -- build
 共享端：
 
 ```bash
-cargo run -p mountfs-cli -- share ./demo-share
+cargo run -p linkdisk-cli -- share ./demo-share
 ```
 
 终端会打印跨网络邀请码，以及局域网地址。跨网络邀请码类似：
@@ -80,9 +82,9 @@ iroh:endpoint...#a1b2c3...
 访问端可以继续用命令行：
 
 ```bash
-cargo run -p mountfs-cli -- ls "iroh:endpoint...#a1b2c3..."
-cargo run -p mountfs-cli -- put "邀请码" ./notes.txt notes.txt
-cargo run -p mountfs-cli -- cat "邀请码" notes.txt
+cargo run -p linkdisk-cli -- ls "iroh:endpoint...#a1b2c3..."
+cargo run -p linkdisk-cli -- put "邀请码" ./notes.txt notes.txt
+cargo run -p linkdisk-cli -- cat "邀请码" notes.txt
 ```
 
 同一局域网里使用 `192.168.1.8:17420#token#fingerprint` 这种地址。最后一段是共享端证书指纹，用来确认连上的是邀请码对应的那台机器。
@@ -91,18 +93,18 @@ cargo run -p mountfs-cli -- cat "邀请码" notes.txt
 
 ```bash
 # Windows
-cargo run -p mountfs-cli -- mount "邀请码" M:
+cargo run -p linkdisk-cli -- mount "邀请码" M:
 
 # macOS / Linux
-mkdir -p ~/mnt/mountfs
-cargo run -p mountfs-cli -- mount "邀请码" ~/mnt/mountfs
+mkdir -p ~/mnt/linkdisk
+cargo run -p linkdisk-cli -- mount "邀请码" ~/mnt/linkdisk
 ```
 
 本机自测可把局域网地址换成 `127.0.0.1`。按 Ctrl+C 卸载。
 
-也可以打开 MountFS 桌面窗口：一边选择文件夹并开始共享，另一边粘贴邀请码后挂载。Windows 挂到空闲盘符，macOS / Linux 挂到文件夹。关闭窗口不会停止共享或卸载，需要从托盘退出。
+也可以打开 LinkDisk 桌面窗口：一边选择文件夹并开始共享，另一边粘贴邀请码后挂载。Windows 挂到空闲盘符，macOS / Linux 挂到文件夹。关闭窗口不会停止共享或卸载，需要从托盘退出。
 
-本机自测时，共享和挂载可以在同一个桌面窗口里完成。若挂载后资源管理器或整个桌面卡住，先结束 MountFS 进程；当前版本已把挂载回调放到独立运行时，避免再把系统拖死。
+本机自测时，共享和挂载可以在同一个桌面窗口里完成。若挂载后资源管理器或整个桌面卡住，先结束 LinkDisk 进程；当前版本已把挂载回调放到独立运行时，避免再把系统拖死。
 
 跨网络连接默认会尝试打洞；打不通时走公共中继。两端都需要能访问外网。公司网络若拦截 UDP，连接可能变慢或失败，这时可改用局域网邀请码，或先确认防火墙已放行本程序。
 
@@ -124,8 +126,8 @@ cargo run -p mountfs-cli -- mount "邀请码" ~/mnt/mountfs
 | `empty-trash <邀请码>` | 清空共享端回收站 |
 | `mv <邀请码> <源> <目标>` | 重命名或移动 |
 
-邀请码也可以放在环境变量 `MOUNTFS_INVITE` 里。
+邀请码也可以放在环境变量 `LINKDISK_INVITE` 里。
 
 ## 许可证
 
-MountFS 自身使用 Apache-2.0。Windows 挂载依赖 WinFsp 与 `winfsp` Rust 绑定；后者是 LGPL-3.0。跨网连接使用 iroh。
+LinkDisk 自身使用 Apache-2.0。Windows 挂载依赖 WinFsp 与 `winfsp` Rust 绑定；后者是 LGPL-3.0。跨网连接使用 iroh。

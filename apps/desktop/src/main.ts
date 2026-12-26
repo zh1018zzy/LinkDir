@@ -84,7 +84,7 @@ function render(status: AppStatus) {
     <div class="app">
       <header class="hero">
         <div>
-          <h1>MountFS</h1>
+          <h1>LinkDisk</h1>
           <p>把另一台设备的文件夹挂成这台电脑上的盘。</p>
         </div>
         <div class="badge">${status.mount.active ? `已挂载 ${status.mount.mountpoint}` : "未挂载"}</div>

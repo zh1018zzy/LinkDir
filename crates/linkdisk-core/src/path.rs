@@ -1,11 +1,11 @@
 use std::path::{Component, Path, PathBuf};
 
-use mountfs_proto::ErrorCode;
+use linkdisk_proto::ErrorCode;
 
 use crate::error::{CoreError, Result};
 
 /// 回收站目录名。列目录时对客户端隐藏。
-pub const TRASH_DIR_NAME: &str = ".mountfs-trash";
+pub const TRASH_DIR_NAME: &str = ".linkdisk-trash";
 
 /// 把客户端路径规范成相对路径，拒绝逃出共享根目录。
 pub fn normalize_rel_path(input: &str) -> Result<String> {
@@ -145,12 +145,12 @@ mod tests {
     #[test]
     fn reject_parent_escape() {
         let err = normalize_rel_path("../secret").unwrap_err();
-        assert_eq!(err.code(), mountfs_proto::ErrorCode::InvalidPath);
+        assert_eq!(err.code(), linkdisk_proto::ErrorCode::InvalidPath);
     }
 
     #[test]
     fn resolve_keeps_file_inside_root() {
-        let root = std::env::temp_dir().join("mountfs-path-test");
+        let root = std::env::temp_dir().join("linkdisk-path-test");
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(root.join("docs")).unwrap();
         fs::write(root.join("docs").join("a.txt"), b"ok").unwrap();

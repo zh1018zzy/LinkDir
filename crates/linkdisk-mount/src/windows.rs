@@ -7,8 +7,8 @@ use std::os::windows::ffi::OsStrExt;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
 
-use mountfs_core::{CoreError, RemoteShare};
-use mountfs_proto::{DirEntry, ErrorCode};
+use linkdisk_core::{CoreError, RemoteShare};
+use linkdisk_proto::{DirEntry, ErrorCode};
 use tokio::runtime::{Handle, Runtime};
 use winfsp::filesystem::{
     DirBuffer, DirInfo, DirMarker, FileInfo, FileSecurity, FileSystemContext, OpenFileInfo,
@@ -55,7 +55,7 @@ fn fs_runtime_handle() -> Handle {
             tokio::runtime::Builder::new_multi_thread()
                 .worker_threads(4)
                 .enable_all()
-                .thread_name("mountfs-winfsp")
+                .thread_name("linkdisk-winfsp")
                 .build()
                 .expect("无法启动挂载运行时")
         })
@@ -124,7 +124,7 @@ pub fn mount_windows(
         .case_preserved_names(true)
         .unicode_on_disk(true)
         .persistent_acls(false)
-        .filesystem_name("MountFS");
+        .filesystem_name("LinkDisk");
 
     let context = MountFs {
         share,
@@ -168,7 +168,7 @@ impl MountFile {
 impl MountFs {
     fn block_on<T>(
         &self,
-        fut: impl std::future::Future<Output = mountfs_core::Result<T>>,
+        fut: impl std::future::Future<Output = linkdisk_core::Result<T>>,
     ) -> winfsp::Result<T> {
         // 远程 IO 必须有上限，避免回调永不返回，把资源管理器乃至整机拖死。
         self.runtime
@@ -176,8 +176,8 @@ impl MountFs {
                 tokio::time::timeout(std::time::Duration::from_secs(15), fut)
                     .await
                     .map_err(|_| {
-                        mountfs_core::CoreError::protocol(
-                            mountfs_proto::ErrorCode::Io,
+                        linkdisk_core::CoreError::protocol(
+                            linkdisk_proto::ErrorCode::Io,
                             "远程访问超时",
                         )
                     })?

@@ -14,8 +14,8 @@ use fuser::{
     ReplyDirectory, ReplyEmpty, ReplyEntry, ReplyOpen, ReplyStatfs, ReplyWrite, Request,
     SessionACL, SetAttr,
 };
-use mountfs_core::{CoreError, RemoteShare};
-use mountfs_proto::{DirEntry, ErrorCode};
+use linkdisk_core::{CoreError, RemoteShare};
+use linkdisk_proto::{DirEntry, ErrorCode};
 use tokio::runtime::{Handle, Runtime};
 
 use crate::MountError;
@@ -44,7 +44,7 @@ fn fs_runtime_handle() -> Handle {
             tokio::runtime::Builder::new_multi_thread()
                 .worker_threads(4)
                 .enable_all()
-                .thread_name("mountfs-fuse")
+                .thread_name("linkdisk-fuse")
                 .build()
                 .expect("无法启动挂载运行时")
         })
@@ -60,7 +60,7 @@ pub fn mount_unix(share: Arc<RemoteShare>, mountpoint: &str) -> Result<UnixMount
     let fs = RemoteFs::new(share);
     let mut config = Config::default();
     config.mount_options = vec![
-        MountOption::FSName("mountfs".into()),
+        MountOption::FSName("linkdisk".into()),
         MountOption::RW,
         MountOption::NoAtime,
     ];
@@ -158,7 +158,7 @@ impl RemoteFs {
 
     fn block_on<T>(
         &self,
-        fut: impl std::future::Future<Output = mountfs_core::Result<T>>,
+        fut: impl std::future::Future<Output = linkdisk_core::Result<T>>,
     ) -> Result<T, Errno> {
         self.runtime
             .block_on(async {

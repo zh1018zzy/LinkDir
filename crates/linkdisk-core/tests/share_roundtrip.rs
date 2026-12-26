@@ -3,14 +3,14 @@ use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use mountfs_core::{serve_on, Client, Invite, ShareConfig, ShareRuntime};
+use linkdisk_core::{serve_on, Client, Invite, ShareConfig, ShareRuntime};
 
 fn temp_dir(prefix: &str) -> PathBuf {
     let stamp = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap()
         .as_nanos();
-    let dir = std::env::temp_dir().join(format!("mountfs-{prefix}-{stamp}"));
+    let dir = std::env::temp_dir().join(format!("linkdisk-{prefix}-{stamp}"));
     fs::create_dir_all(&dir).unwrap();
     dir
 }
@@ -18,7 +18,7 @@ fn temp_dir(prefix: &str) -> PathBuf {
 #[tokio::test]
 async fn share_list_read_write_and_trash() {
     let root = temp_dir("share");
-    fs::write(root.join("hello.txt"), b"hello mountfs").unwrap();
+    fs::write(root.join("hello.txt"), b"hello linkdisk").unwrap();
     fs::create_dir(root.join("docs")).unwrap();
 
     let token = "test-token-001".to_string();
@@ -40,7 +40,7 @@ async fn share_list_read_write_and_trash() {
     assert!(names.contains(&"docs"));
 
     let content = client.read_all("hello.txt").await.unwrap();
-    assert_eq!(content, b"hello mountfs");
+    assert_eq!(content, b"hello linkdisk");
 
     client
         .write_all("docs/note.txt", "第一行\n第二行".as_bytes())
@@ -71,7 +71,7 @@ async fn share_list_read_write_and_trash() {
 
     let listed = client.list("docs/sub").await.unwrap();
     assert!(listed.is_empty());
-    assert!(root.join(".mountfs-trash").exists());
+    assert!(root.join(".linkdisk-trash").exists());
 
     let trash = client.list_trash().await.unwrap();
     // 覆盖改名会先把旧文件移进回收站，所以这里会有 3 项。

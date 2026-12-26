@@ -1,11 +1,11 @@
-//! MountFS 桌面端：共享、挂载、托盘常驻。
+//! LinkDisk 桌面端：共享、挂载、托盘常驻。
 
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use mountfs_core::{generate_token, Invite, RemoteShare, ShareConfig, ShareRuntime};
-use mountfs_mount::{mount_share, MountHandle};
-use mountfs_proto::DEFAULT_PORT;
+use linkdisk_core::{generate_token, Invite, RemoteShare, ShareConfig, ShareRuntime};
+use linkdisk_mount::{mount_share, MountHandle};
+use linkdisk_proto::DEFAULT_PORT;
 use serde::Serialize;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -250,7 +250,7 @@ fn default_mountpoint() -> String {
     #[cfg(not(windows))]
     {
         let home = std::env::var("HOME").unwrap_or_else(|_| ".".into());
-        format!("{home}/MountFS")
+        format!("{home}/LinkDisk")
     }
 }
 
@@ -380,7 +380,7 @@ fn show_main(app: &AppHandle) {
 }
 
 fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
-    let open = MenuItem::with_id(app, "open", "打开 MountFS", true, None::<&str>)?;
+    let open = MenuItem::with_id(app, "open", "打开 LinkDisk", true, None::<&str>)?;
     let stop_share_item = MenuItem::with_id(app, "stop-share", "停止共享", true, None::<&str>)?;
     let unmount = MenuItem::with_id(app, "unmount", "卸载", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
@@ -388,7 +388,7 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
 
     TrayIconBuilder::with_id("main-tray")
         .icon(app.default_window_icon().unwrap().clone())
-        .tooltip("MountFS")
+        .tooltip("LinkDisk")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id.as_ref() {
@@ -465,7 +465,7 @@ pub fn run() {
             }
         })
         .build(tauri::generate_context!())
-        .expect("启动 MountFS 失败")
+        .expect("启动 LinkDisk 失败")
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
                 if let Some(state) = app.try_state::<AppState>() {
