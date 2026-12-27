@@ -8,7 +8,7 @@ use thiserror::Error;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 /// 协议版本。握手时双方必须一致。
-pub const PROTOCOL_VERSION: u16 = 4;
+pub const PROTOCOL_VERSION: u16 = 5;
 /// 写租约默认有效期。客户端应按更短间隔续租。
 pub const DEFAULT_LEASE_TTL_MS: u64 = 30_000;
 /// 默认监听端口。
@@ -95,8 +95,45 @@ pub enum Message {
     Close {
         handle: u64,
     },
-    /// 续租当前客户端持有的全部写租约。
+    /// 续租当前客户端持有的全部写租约和范围锁。
     Renew,
+    /// 申请或转换一段咨询锁。`end` 含端点；`u64::MAX` 表示直到文件末尾之后。
+    Lock {
+        path: String,
+        /// 同一挂载上区分进程或打开文件描述的锁主人。
+        owner: u64,
+        start: u64,
+        end: u64,
+        exclusive: bool,
+        /// 为 true 时等到锁可用，对应 `F_SETLKW` / 阻塞 `flock`。
+        wait: bool,
+        pid: u32,
+        /// 为 true 时是 BSD `flock`，与 POSIX 范围锁互不影响。
+        #[serde(default)]
+        flock: bool,
+    },
+    /// 释放锁主人在 `[start, end]` 上的锁。
+    Unlock {
+        path: String,
+        owner: u64,
+        start: u64,
+        end: u64,
+        #[serde(default)]
+        flock: bool,
+    },
+    /// 查询 `[start, end]` 上是否有其他主人挡住这类锁。
+    TestLock {
+        path: String,
+        owner: u64,
+        start: u64,
+        end: u64,
+        exclusive: bool,
+        #[serde(default)]
+        flock: bool,
+    },
+    TestLockOk {
+        conflict: Option<RangeLockInfo>,
+    },
     /// 把文件长度改成 `size`，可伸长或截断。
     Truncate {
         path: String,
@@ -157,6 +194,16 @@ pub struct TrashEntry {
     pub deleted_unix_ms: u64,
 }
 
+/// 一段已经生效的范围锁，供 `TestLock` 回报冲突方。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct RangeLockInfo {
+    pub owner: u64,
+    pub start: u64,
+    pub end: u64,
+    pub exclusive: bool,
+    pub pid: u32,
+}
+
 /// 可稳定返回给客户端的错误码。
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -175,6 +222,8 @@ pub enum ErrorCode {
     Locked,
     /// 文件版本已变化，当前写入基于过期内容。
     Conflict,
+    /// 非阻塞加锁失败，范围内已有冲突锁。
+    WouldBlock,
 }
 
 #[derive(Debug, Error)]
@@ -263,6 +312,43 @@ mod tests {
             Message::Open { path, write, .. } => {
                 assert_eq!(path, "notes.txt");
                 assert!(write);
+            }
+            other => panic!("unexpected message: {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn lock_message_roundtrip() {
+        let (mut client, mut server) = duplex(64 * 1024);
+        let envelope = Envelope {
+            id: 9,
+            body: Message::Lock {
+                path: "notes.txt".into(),
+                owner: 77,
+                start: 0,
+                end: u64::MAX,
+                exclusive: true,
+                wait: false,
+                pid: 1234,
+                flock: false,
+            },
+        };
+        write_frame(&mut client, &envelope, &[]).await.unwrap();
+        let (decoded, payload) = read_frame(&mut server).await.unwrap();
+        assert_eq!(decoded.id, 9);
+        assert!(payload.is_empty());
+        match decoded.body {
+            Message::Lock {
+                path,
+                owner,
+                exclusive,
+                flock,
+                ..
+            } => {
+                assert_eq!(path, "notes.txt");
+                assert_eq!(owner, 77);
+                assert!(exclusive);
+                assert!(!flock);
             }
             other => panic!("unexpected message: {other:?}"),
         }

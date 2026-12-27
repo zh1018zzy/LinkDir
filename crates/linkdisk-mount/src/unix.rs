@@ -11,9 +11,9 @@ use std::time::{Duration, UNIX_EPOCH};
 
 use fuser::{
     spawn_mount, BackgroundSession, Config, Errno, FileAttr, FileHandle, FileType, Filesystem,
-    FopenFlags, Generation, INodeNo, MountOption, ReplyAttr, ReplyCreate, ReplyData,
-    ReplyDirectory, ReplyEmpty, ReplyEntry, ReplyOpen, ReplyStatfs, ReplyWrite, Request,
-    SessionACL, SetAttr,
+    FopenFlags, Generation, INodeNo, InitFlags, KernelConfig, LockOwner, LockType, MountOption,
+    ReplyAttr, ReplyCreate, ReplyData, ReplyDirectory, ReplyEmpty, ReplyEntry, ReplyLock,
+    ReplyOpen, ReplyStatfs, ReplyWrite, Request, SessionACL, SetAttr,
 };
 use linkdisk_core::{CoreError, RemoteShare};
 use linkdisk_proto::{DirEntry, ErrorCode};
@@ -24,6 +24,9 @@ use crate::MountError;
 const ROOT_INO: u64 = 1;
 const TTL: Duration = Duration::from_secs(1);
 const GENERATION: Generation = Generation(0);
+/// 阻塞加锁可能等很久，不能套用普通远程访问的 15 秒超时。
+const LOCK_WAIT_TIMEOUT: Duration = Duration::from_secs(24 * 60 * 60);
+const WHOLE_FILE_END: u64 = u64::MAX;
 
 /// 已挂上的 Unix 目录。
 pub struct UnixMount {
@@ -170,9 +173,17 @@ impl RemoteFs {
         &self,
         fut: impl std::future::Future<Output = linkdisk_core::Result<T>>,
     ) -> Result<T, Errno> {
+        self.block_on_for(Duration::from_secs(15), fut)
+    }
+
+    fn block_on_for<T>(
+        &self,
+        timeout: Duration,
+        fut: impl std::future::Future<Output = linkdisk_core::Result<T>>,
+    ) -> Result<T, Errno> {
         self.runtime
             .block_on(async {
-                tokio::time::timeout(Duration::from_secs(15), fut)
+                tokio::time::timeout(timeout, fut)
                     .await
                     .map_err(|_| CoreError::protocol(ErrorCode::Io, "远程访问超时"))?
             })
@@ -226,6 +237,12 @@ impl RemoteFs {
 }
 
 impl Filesystem for RemoteFs {
+    fn init(&mut self, _req: &Request, config: &mut KernelConfig) -> std::io::Result<()> {
+        // 让内核把 POSIX / flock 锁交给本文件系统，才能转发到共享端。
+        let _ = config.add_capabilities(InitFlags::FUSE_POSIX_LOCKS | InitFlags::FUSE_FLOCK_LOCKS);
+        Ok(())
+    }
+
     fn lookup(&self, req: &Request, parent: INodeNo, name: &OsStr, reply: ReplyEntry) {
         let path = match self.child_path(parent, name) {
             Ok(path) => path,
@@ -538,26 +555,43 @@ impl Filesystem for RemoteFs {
     fn flush(
         &self,
         _req: &Request,
-        _ino: INodeNo,
+        ino: INodeNo,
         _fh: FileHandle,
-        _lock_owner: fuser::LockOwner,
+        lock_owner: LockOwner,
         reply: ReplyEmpty,
     ) {
+        // POSIX 锁属于进程，任意一次 close 都要丢掉该主人在这个文件上的锁。
+        if let Ok(path) = self.path_of(ino) {
+            let _ = self.block_on(self.share.unlock_range(
+                &path,
+                lock_owner.0,
+                0,
+                WHOLE_FILE_END,
+                false,
+            ));
+        }
         reply.ok();
     }
 
     fn release(
         &self,
         _req: &Request,
-        _ino: INodeNo,
+        ino: INodeNo,
         fh: FileHandle,
         _flags: fuser::OpenFlags,
-        _lock_owner: Option<fuser::LockOwner>,
+        lock_owner: Option<LockOwner>,
         _flush: bool,
         reply: ReplyEmpty,
     ) {
         if let Some(opened) = self.take_handle(fh) {
             let _ = self.block_on(self.share.close(opened.remote_handle, opened.write));
+        }
+        // flock 锁属于打开文件描述，最后一次关闭时由内核带上 lock_owner。
+        if let (Ok(path), Some(owner)) = (self.path_of(ino), lock_owner) {
+            let _ = self.block_on(
+                self.share
+                    .unlock_range(&path, owner.0, 0, WHOLE_FILE_END, true),
+            );
         }
         reply.ok();
     }
@@ -594,6 +628,86 @@ impl Filesystem for RemoteFs {
     fn statfs(&self, _req: &Request, _ino: INodeNo, reply: ReplyStatfs) {
         reply.statfs(1 << 30, 1 << 29, 1 << 29, 1 << 20, 1 << 19, 4096, 255, 4096);
     }
+
+    fn getlk(
+        &self,
+        _req: &Request,
+        ino: INodeNo,
+        _fh: FileHandle,
+        lock_owner: LockOwner,
+        start: u64,
+        end: u64,
+        lock_type: LockType,
+        reply: ReplyLock,
+    ) {
+        let path = match self.path_of(ino) {
+            Ok(path) => path,
+            Err(err) => {
+                reply.error(err);
+                return;
+            }
+        };
+        let exclusive = matches!(lock_type, LockType::Write);
+        match self.block_on(
+            self.share
+                .test_lock(&path, lock_owner.0, start, end, exclusive, false),
+        ) {
+            Ok(Some(conflict)) => reply.locked(
+                conflict.start,
+                conflict.end,
+                if conflict.exclusive {
+                    LockType::Write
+                } else {
+                    LockType::Read
+                },
+                conflict.pid,
+            ),
+            Ok(None) => reply.locked(start, end, LockType::Unlock, 0),
+            Err(err) => reply.error(err),
+        }
+    }
+
+    fn setlk(
+        &self,
+        _req: &Request,
+        ino: INodeNo,
+        _fh: FileHandle,
+        lock_owner: LockOwner,
+        start: u64,
+        end: u64,
+        lock_type: LockType,
+        pid: u32,
+        sleep: bool,
+        reply: ReplyEmpty,
+    ) {
+        self.apply_lock(
+            ino, lock_owner, start, end, lock_type, pid, sleep, false, reply,
+        );
+    }
+
+    fn flock(
+        &self,
+        _req: &Request,
+        ino: INodeNo,
+        _fh: FileHandle,
+        lock_owner: LockOwner,
+        lock_type: LockType,
+        pid: u32,
+        sleep: bool,
+        reply: ReplyEmpty,
+    ) {
+        self.apply_lock(
+            ino,
+            lock_owner,
+            0,
+            WHOLE_FILE_END,
+            lock_type,
+            pid,
+            sleep,
+            true,
+            reply,
+        );
+    }
 }
 
 impl RemoteFs {
@@ -625,6 +739,56 @@ impl RemoteFs {
                 self.inodes.lock().expect("inode mutex").forget_path(&path);
                 reply.ok();
             }
+            Err(err) => reply.error(err),
+        }
+    }
+
+    fn apply_lock(
+        &self,
+        ino: INodeNo,
+        lock_owner: LockOwner,
+        start: u64,
+        end: u64,
+        lock_type: LockType,
+        pid: u32,
+        sleep: bool,
+        flock: bool,
+        reply: ReplyEmpty,
+    ) {
+        let path = match self.path_of(ino) {
+            Ok(path) => path,
+            Err(err) => {
+                reply.error(err);
+                return;
+            }
+        };
+        let timeout = if sleep {
+            LOCK_WAIT_TIMEOUT
+        } else {
+            Duration::from_secs(15)
+        };
+        let result = match lock_type {
+            LockType::Unlock => self.block_on_for(
+                timeout,
+                self.share
+                    .unlock_range(&path, lock_owner.0, start, end, flock),
+            ),
+            LockType::Read | LockType::Write => self.block_on_for(
+                timeout,
+                self.share.lock_range(
+                    &path,
+                    lock_owner.0,
+                    start,
+                    end,
+                    matches!(lock_type, LockType::Write),
+                    sleep,
+                    pid,
+                    flock,
+                ),
+            ),
+        };
+        match result {
+            Ok(()) => reply.ok(),
             Err(err) => reply.error(err),
         }
     }
@@ -667,6 +831,7 @@ fn to_errno(err: CoreError) -> Errno {
         ErrorCode::InvalidPath | ErrorCode::InvalidRequest => libc::EINVAL,
         ErrorCode::Locked => libc::EBUSY,
         ErrorCode::Conflict => libc::ESTALE,
+        ErrorCode::WouldBlock => libc::EAGAIN,
         ErrorCode::UnsupportedVersion | ErrorCode::Io => libc::EIO,
     })
 }

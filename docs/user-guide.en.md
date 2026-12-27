@@ -30,7 +30,7 @@ Install LinkDisk on both devices. Sharing alone does not need a mount driver. Mo
 
 Also note:
 
-- Both sides should run the same generation of LinkDisk. The current protocol version is `4`
+- Both sides should run the same generation of LinkDisk. The current protocol version is `5`
 - LAN access uses TCP. The sharing computer must allow LinkDisk through the firewall. The Windows installer opens ports `17420-17440`
 - Cross-network access uses QUIC over UDP. Both sides need internet access. If the network blocks UDP, the connection may be slow or fail
 
@@ -267,6 +267,7 @@ Do not post invite codes publicly. Stop sharing when finished. Share only folder
 - Only one remote device can write a file at a time. If another device tries to edit it, the file is reported as in use. After the file is closed or the connection times out, another device can write
 - If the sharing computer changes a file while a remote device is writing it, later remote writes fail so the local edit is not overwritten
 - If a command-line upload or phone write-back finds that the original file has changed, the local content is saved as `name (conflict).ext`
+- Linux / macOS mounts forward POSIX range locks and `flock` to the sharing computer. These locks only coordinate programs that also take locks; they do not block unlocked reads or writes. On a Windows drive letter, `LockFile` currently stays local to that mount
 - Access stops if the sharing computer sleeps, goes offline, or quits LinkDisk
 - Cross-network use needs internet access and UDP. If a company network blocks UDP, the connection may be slow or fail
 - Files on disk stay as they are; the transfer is encrypted

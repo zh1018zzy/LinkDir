@@ -15,9 +15,10 @@ use crate::fsops;
 use crate::invite::tokens_equal;
 use crate::lease::{validate_client_id, LeaseTable};
 use crate::path::normalize_rel_path;
-use crate::version::VersionTable;
+use crate::range_lock::{LockRequest, RangeLockTable};
 use crate::tls::{accept_tls, TlsIdentity};
 use crate::transport::SessionStream;
+use crate::version::VersionTable;
 
 /// 共享服务配置。
 #[derive(Clone)]
@@ -29,6 +30,7 @@ pub struct ShareConfig {
     pub tls: TlsIdentity,
     pub leases: Arc<LeaseTable>,
     pub versions: Arc<VersionTable>,
+    pub range_locks: Arc<RangeLockTable>,
     pub lease_ttl: Duration,
 }
 
@@ -53,6 +55,7 @@ impl ShareConfig {
             share_name,
             tls: TlsIdentity::generate()?,
             leases: Arc::new(LeaseTable::new()),
+            range_locks: Arc::new(RangeLockTable::new()),
             lease_ttl: Duration::from_millis(DEFAULT_LEASE_TTL_MS),
         })
     }
@@ -113,6 +116,7 @@ fn spawn_lease_sweeper(config: Arc<ShareConfig>) {
         loop {
             ticker.tick().await;
             config.leases.sweep();
+            config.range_locks.sweep();
             revoke_host_changed_leases(&config);
         }
     });
@@ -120,7 +124,11 @@ fn spawn_lease_sweeper(config: Arc<ShareConfig>) {
 
 fn revoke_host_changed_leases(config: &ShareConfig) {
     for path in config.leases.write_paths() {
-        if config.versions.host_changed(&config.root, &path).unwrap_or(false) {
+        if config
+            .versions
+            .host_changed(&config.root, &path)
+            .unwrap_or(false)
+        {
             let _ = config.versions.observe(&config.root, &path);
             config.leases.revoke_path(&path);
         }
@@ -229,6 +237,7 @@ where
     let root = config.root.clone();
     let leases = Arc::clone(&config.leases);
     let versions = Arc::clone(&config.versions);
+    let range_locks = Arc::clone(&config.range_locks);
     let lease_ttl = config.lease_ttl;
     let client_id = client_id.to_string();
     let result = tokio::task::spawn_blocking(move || {
@@ -236,6 +245,7 @@ where
             &root,
             &leases,
             &versions,
+            &range_locks,
             lease_ttl,
             &client_id,
             request.body,
@@ -260,6 +270,7 @@ fn handle_fs(
     root: &Path,
     leases: &LeaseTable,
     versions: &VersionTable,
+    range_locks: &RangeLockTable,
     lease_ttl: Duration,
     client_id: &str,
     body: Message,
@@ -335,7 +346,60 @@ fn handle_fs(
         }
         Message::Renew => {
             leases.renew(client_id, lease_ttl);
+            range_locks.renew(client_id, lease_ttl);
             Ok((Message::Ok, Vec::new()))
+        }
+        Message::Lock {
+            path,
+            owner,
+            start,
+            end,
+            exclusive,
+            wait,
+            pid,
+            flock,
+        } => {
+            let path = normalize_rel_path(&path)?;
+            range_locks.lock(
+                root,
+                LockRequest {
+                    client_id,
+                    path: &path,
+                    owner,
+                    start,
+                    end,
+                    exclusive,
+                    wait,
+                    pid,
+                    flock,
+                    ttl: lease_ttl,
+                },
+            )?;
+            Ok((Message::Ok, Vec::new()))
+        }
+        Message::Unlock {
+            path,
+            owner,
+            start,
+            end,
+            flock,
+        } => {
+            let path = normalize_rel_path(&path)?;
+            range_locks.unlock(client_id, &path, owner, start, end, flock)?;
+            Ok((Message::Ok, Vec::new()))
+        }
+        Message::TestLock {
+            path,
+            owner,
+            start,
+            end,
+            exclusive,
+            flock,
+        } => {
+            let path = normalize_rel_path(&path)?;
+            let conflict =
+                range_locks.test(client_id, &path, owner, start, end, exclusive, flock)?;
+            Ok((Message::TestLockOk { conflict }, Vec::new()))
         }
         Message::Truncate { path, size } => {
             let path = normalize_rel_path(&path)?;
@@ -353,6 +417,7 @@ fn handle_fs(
             leases.authorize_exclusive_path(client_id, &to)?;
             fsops::rename_path(root, &from, &to, replace)?;
             leases.rename_path(&from, &to);
+            range_locks.rename_path(&from, &to);
             versions.rename_path(&from, &to);
             Ok((Message::Ok, Vec::new()))
         }
@@ -361,6 +426,7 @@ fn handle_fs(
             leases.authorize_exclusive_path(client_id, &path)?;
             fsops::unlink_to_trash(root, &path)?;
             leases.forget_path(&path);
+            range_locks.forget_path(&path);
             versions.forget_path(&path);
             Ok((Message::Ok, Vec::new()))
         }

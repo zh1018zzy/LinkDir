@@ -1,8 +1,8 @@
 use std::path::Path;
 
 use linkdisk_proto::{
-    read_frame, write_frame, DirEntry, Envelope, ErrorCode, Message, TrashEntry, DEFAULT_CHUNK_SIZE,
-    DEFAULT_LEASE_TTL_MS, PROTOCOL_VERSION,
+    read_frame, write_frame, DirEntry, Envelope, ErrorCode, Message, RangeLockInfo, TrashEntry,
+    DEFAULT_CHUNK_SIZE, DEFAULT_LEASE_TTL_MS, PROTOCOL_VERSION,
 };
 use tokio::fs::File;
 use tokio::io::AsyncWriteExt;
@@ -172,10 +172,7 @@ impl Client {
     ) -> Result<()> {
         let expected = match self.stat(path).await {
             Ok(entry) if entry.is_dir => {
-                return Err(CoreError::protocol(
-                    ErrorCode::IsADirectory,
-                    "不能写入目录",
-                ));
+                return Err(CoreError::protocol(ErrorCode::IsADirectory, "不能写入目录"));
             }
             Ok(entry) => expected_generation.or(Some(entry.generation)),
             Err(err) if err.code() == ErrorCode::NotFound => {
@@ -258,6 +255,77 @@ impl Client {
 
     pub async fn renew_leases(&mut self) -> Result<()> {
         self.expect_ok(Message::Renew).await
+    }
+
+    /// 申请一段咨询锁。`wait` 为 false 时，冲突会立刻返回 `WouldBlock`。
+    pub async fn lock_range(
+        &mut self,
+        path: &str,
+        owner: u64,
+        start: u64,
+        end: u64,
+        exclusive: bool,
+        wait: bool,
+        pid: u32,
+        flock: bool,
+    ) -> Result<()> {
+        self.expect_ok(Message::Lock {
+            path: path.to_string(),
+            owner,
+            start,
+            end,
+            exclusive,
+            wait,
+            pid,
+            flock,
+        })
+        .await
+    }
+
+    pub async fn unlock_range(
+        &mut self,
+        path: &str,
+        owner: u64,
+        start: u64,
+        end: u64,
+        flock: bool,
+    ) -> Result<()> {
+        self.expect_ok(Message::Unlock {
+            path: path.to_string(),
+            owner,
+            start,
+            end,
+            flock,
+        })
+        .await
+    }
+
+    pub async fn test_lock(
+        &mut self,
+        path: &str,
+        owner: u64,
+        start: u64,
+        end: u64,
+        exclusive: bool,
+        flock: bool,
+    ) -> Result<Option<RangeLockInfo>> {
+        match self
+            .request(
+                Message::TestLock {
+                    path: path.to_string(),
+                    owner,
+                    start,
+                    end,
+                    exclusive,
+                    flock,
+                },
+                &[],
+            )
+            .await?
+        {
+            (Message::TestLockOk { conflict }, _) => Ok(conflict),
+            other => unexpected(other.0),
+        }
     }
 
     pub async fn write_range(

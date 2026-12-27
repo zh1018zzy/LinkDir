@@ -1,10 +1,11 @@
+use std::collections::HashSet;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-use linkdisk_proto::{DirEntry, TrashEntry, DEFAULT_CHUNK_SIZE};
+use linkdisk_proto::{DirEntry, RangeLockInfo, TrashEntry, DEFAULT_CHUNK_SIZE};
 use tokio::sync::Mutex;
 
 use crate::client::Client;
@@ -26,6 +27,8 @@ struct RemoteInner {
     client_id: String,
     lease_ttl_ms: u64,
     open_writes: AtomicUsize,
+    /// 当前仍可能持有范围锁的 `(路径, 主人, 是否 flock)`。
+    held_locks: Mutex<HashSet<(String, u64, bool)>>,
 }
 
 impl RemoteShare {
@@ -48,6 +51,7 @@ impl RemoteShare {
                 client_id,
                 lease_ttl_ms,
                 open_writes: AtomicUsize::new(0),
+                held_locks: Mutex::new(HashSet::new()),
             }),
             share_name,
         };
@@ -208,6 +212,91 @@ impl RemoteShare {
             .await
     }
 
+    pub async fn lock_range(
+        &self,
+        path: &str,
+        owner: u64,
+        start: u64,
+        end: u64,
+        exclusive: bool,
+        wait: bool,
+        pid: u32,
+        flock: bool,
+    ) -> Result<()> {
+        let path = path.to_string();
+        self.with_client({
+            let path = path.clone();
+            move |client| {
+                let path = path.clone();
+                Box::pin(async move {
+                    client
+                        .lock_range(&path, owner, start, end, exclusive, wait, pid, flock)
+                        .await
+                })
+            }
+        })
+        .await?;
+        self.inner
+            .held_locks
+            .lock()
+            .await
+            .insert((path, owner, flock));
+        Ok(())
+    }
+
+    pub async fn unlock_range(
+        &self,
+        path: &str,
+        owner: u64,
+        start: u64,
+        end: u64,
+        flock: bool,
+    ) -> Result<()> {
+        let path_owned = path.to_string();
+        self.with_client({
+            let path_owned = path_owned.clone();
+            move |client| {
+                let path_owned = path_owned.clone();
+                Box::pin(async move {
+                    client
+                        .unlock_range(&path_owned, owner, start, end, flock)
+                        .await
+                })
+            }
+        })
+        .await?;
+        // 整文件解锁后，这个主人在该路径上不再需要续租。
+        if start == 0 && end >= i64::MAX as u64 {
+            self.inner
+                .held_locks
+                .lock()
+                .await
+                .remove(&(path_owned, owner, flock));
+        }
+        Ok(())
+    }
+
+    pub async fn test_lock(
+        &self,
+        path: &str,
+        owner: u64,
+        start: u64,
+        end: u64,
+        exclusive: bool,
+        flock: bool,
+    ) -> Result<Option<RangeLockInfo>> {
+        let path = path.to_string();
+        self.with_client(move |client| {
+            let path = path.clone();
+            Box::pin(async move {
+                client
+                    .test_lock(&path, owner, start, end, exclusive, flock)
+                    .await
+            })
+        })
+        .await
+    }
+
     fn spawn_heartbeat(&self) {
         let inner = Arc::downgrade(&self.inner);
         let interval = Duration::from_millis((self.inner.lease_ttl_ms / 3).max(1_000));
@@ -217,7 +306,8 @@ impl RemoteShare {
                 let Some(inner) = inner.upgrade() else {
                     break;
                 };
-                if inner.open_writes.load(Ordering::SeqCst) == 0 {
+                let holding_locks = !inner.held_locks.lock().await.is_empty();
+                if inner.open_writes.load(Ordering::SeqCst) == 0 && !holding_locks {
                     continue;
                 }
                 let _ = renew_with_inner(&inner).await;

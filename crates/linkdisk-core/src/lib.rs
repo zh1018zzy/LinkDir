@@ -7,6 +7,7 @@ pub mod invite;
 pub mod lease;
 pub mod net;
 pub mod path;
+pub mod range_lock;
 pub mod remote;
 pub mod runtime;
 pub mod server;

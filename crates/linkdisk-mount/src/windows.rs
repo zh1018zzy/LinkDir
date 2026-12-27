@@ -2,6 +2,10 @@
 //!
 //! WinFsp 会在任意线程回调，因此文件上下文只能通过共享引用访问。
 //! 路径等可变状态放在 Mutex 里；真正的远程 IO 通过 Tokio Handle 阻塞等待。
+//!
+//! 当前 `winfsp` Rust 绑定没有暴露 Lock / Unlock 回调，Windows `LockFile`
+//! 仍由 WinFsp 在本机处理，不会转发到共享端。跨设备范围锁走协议接口，
+//! Linux / macOS 挂载通过 FUSE 接入。
 
 use std::os::windows::ffi::OsStrExt;
 use std::path::PathBuf;
@@ -33,6 +37,7 @@ const STATUS_NOT_A_DIRECTORY: i32 = 0xC000_0103u32 as i32;
 const STATUS_ACCESS_DENIED: i32 = 0xC000_0022u32 as i32;
 const STATUS_INVALID_PARAMETER: i32 = 0xC000_000Du32 as i32;
 const STATUS_SHARING_VIOLATION: i32 = 0xC000_0043u32 as i32;
+const STATUS_LOCK_NOT_GRANTED: i32 = 0xC000_0054u32 as i32;
 const FILE_WRITE_DATA: u32 = 0x0000_0002;
 const FILE_APPEND_DATA: u32 = 0x0000_0004;
 const FILE_WRITE_EA: u32 = 0x0000_0010;
@@ -530,6 +535,7 @@ fn to_fsp(err: CoreError) -> FspError {
         ErrorCode::Unauthorized => STATUS_ACCESS_DENIED,
         ErrorCode::InvalidPath | ErrorCode::InvalidRequest => STATUS_INVALID_PARAMETER,
         ErrorCode::Locked | ErrorCode::Conflict => STATUS_SHARING_VIOLATION,
+        ErrorCode::WouldBlock => STATUS_LOCK_NOT_GRANTED,
         ErrorCode::UnsupportedVersion | ErrorCode::Io => STATUS_UNEXPECTED_IO_ERROR,
     })
 }

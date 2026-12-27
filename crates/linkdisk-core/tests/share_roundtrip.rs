@@ -211,6 +211,81 @@ async fn stale_generation_write_creates_conflict_copy() {
 }
 
 #[tokio::test]
+async fn exclusive_range_lock_blocks_other_client() {
+    let root = temp_dir("range-lock");
+    fs::write(root.join("note.txt"), b"hello").unwrap();
+
+    let token = "test-token-rlock".to_string();
+    let mut config = ShareConfig::new(root.clone(), token.clone(), 0).unwrap();
+    config.bind = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0);
+    let fingerprint = config.fingerprint().to_string();
+    let (addr, handle) = serve_on(config).await.unwrap();
+    let invite = Invite::tcp(addr, token, fingerprint);
+
+    let mut first = Client::connect(&invite).await.unwrap();
+    let mut second = Client::connect(&invite).await.unwrap();
+    first
+        .lock_range("note.txt", 1, 0, 9, true, false, 11, false)
+        .await
+        .unwrap();
+
+    let err = second
+        .lock_range("note.txt", 2, 5, 12, false, false, 22, false)
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("文件范围已被其他进程锁定"));
+    let conflict = second
+        .test_lock("note.txt", 2, 5, 12, false, false)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(conflict.start, 0);
+    assert_eq!(conflict.end, 9);
+    assert!(conflict.exclusive);
+
+    first
+        .unlock_range("note.txt", 1, 0, 9, false)
+        .await
+        .unwrap();
+    second
+        .lock_range("note.txt", 2, 5, 12, true, false, 22, false)
+        .await
+        .unwrap();
+
+    handle.abort();
+    let _ = fs::remove_dir_all(root);
+}
+
+#[tokio::test]
+async fn expired_range_lock_can_be_taken_over() {
+    let root = temp_dir("range-lock-ttl");
+    fs::write(root.join("note.txt"), b"hello").unwrap();
+
+    let token = "test-token-rlock-ttl".to_string();
+    let mut config = ShareConfig::new(root.clone(), token.clone(), 0).unwrap();
+    config.bind = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0);
+    config.lease_ttl = std::time::Duration::from_millis(250);
+    let fingerprint = config.fingerprint().to_string();
+    let (addr, handle) = serve_on(config).await.unwrap();
+    let invite = Invite::tcp(addr, token, fingerprint);
+
+    let mut first = Client::connect(&invite).await.unwrap();
+    let mut second = Client::connect(&invite).await.unwrap();
+    first
+        .lock_range("note.txt", 1, 0, 9, true, false, 11, false)
+        .await
+        .unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+    second
+        .lock_range("note.txt", 2, 0, 9, true, false, 22, false)
+        .await
+        .unwrap();
+
+    handle.abort();
+    let _ = fs::remove_dir_all(root);
+}
+
+#[tokio::test]
 async fn wan_invite_list_read_write() {
     let root = temp_dir("wan");
     fs::write(root.join("hello.txt"), b"hello wan").unwrap();
