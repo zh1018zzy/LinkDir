@@ -172,14 +172,32 @@ jobs:
       - name: Apply mobile file providers
         run: bash ./scripts/apply-mobile-overlay.sh
 
-      - name: Build debug APK
+      - name: Setup Android signing
+        env:
+          ANDROID_KEY_BASE64: ${{ secrets.ANDROID_KEY_BASE64 }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: bash ./scripts/setup-android-signing.sh
+
+      - name: Build signed APK
         working-directory: apps/desktop
-        run: npx tauri android build --apk --debug --ci --target aarch64
+        run: npx tauri android build --apk --ci --target aarch64
 
       - name: Collect APK
         run: |
           mkdir -p dist-artifacts
-          find apps/desktop/src-tauri/gen/android/app/build/outputs/apk -name "*.apk" -exec cp {} dist-artifacts/ \;
+          APK="apps/desktop/src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release.apk"
+          if [[ ! -f "$APK" ]]; then
+            echo "signed release APK not found: $APK" >&2
+            find apps/desktop/src-tauri/gen/android/app/build/outputs/apk -name "*.apk" >&2 || true
+            exit 1
+          fi
+          VERSION="${GITHUB_REF_NAME#v}"
+          if [[ ! "$VERSION" =~ ^[0-9] ]]; then
+            VERSION="$(python3 -c "import pathlib,re; text=pathlib.Path('Cargo.toml').read_text(); print(re.search(r'(?m)^version = \"([^\"]+)\"', text).group(1))")"
+          fi
+          cp "$APK" "dist-artifacts/LinkDisk_${VERSION}_android.apk"
 
       - uses: actions/upload-artifact@v4
         with:

@@ -30,7 +30,7 @@ Install LinkDisk on both devices. Sharing alone does not need a mount driver. Mo
 
 Also note:
 
-- Both sides should run the same generation of LinkDisk. The current protocol version is `6`
+- Both sides should run the same generation of LinkDisk. The current protocol version is `7`
 - LAN access uses TCP. The sharing computer must allow LinkDisk through the firewall. The Windows installer opens ports `17420-17440`
 - Cross-network access uses QUIC over UDP. Both sides need internet access. If the network blocks UDP, the connection may be slow or fail
 
@@ -38,18 +38,29 @@ Current packages are not code-signed for Windows or macOS. Windows may show a Sm
 
 ## Install
 
-Download the package for your system from GitHub Releases or the repository Actions page.
+Download the files for your system from [GitHub Releases](https://github.com/zh1018zzy/LinkDisk/releases) or the repository Actions page. Each desktop system has both a desktop package and a separate CLI binary. The desktop package installs the graphical app only. Listing, restoring, and emptying the trash currently need the CLI.
 
-- Windows: run the desktop installer. If WinFsp is missing, setup tries to install it silently
+| System | Desktop package | CLI binary |
+| --- | --- | --- |
+| Windows | `LinkDisk_<version>_x64-setup.exe` | `linkdisk-windows-x86_64.exe` |
+| Linux | `LinkDisk_<version>_amd64.deb` or `LinkDisk_<version>_amd64.AppImage` | `linkdisk-linux-x86_64` |
+| macOS Apple Silicon | `LinkDisk_<version>_aarch64.dmg` | `linkdisk-macos-aarch64` |
+| macOS Intel | `LinkDisk_<version>_x64.dmg` | `linkdisk-macos-x86_64` |
+
+`<version>` is the release number, such as `0.1.0`. The same release page also has the Android `LinkDisk_<version>_android.apk` and the unsigned iOS `LinkDisk.ipa`. Installing the iOS package on a normal iPhone needs Apple developer signing.
+
+- Windows: run the desktop installer. If WinFsp is missing, setup tries to install it silently. You can run the CLI binary as downloaded, or rename it to `linkdisk.exe` and put it on PATH
 - Linux: install the `.deb`, or mark the AppImage / CLI binary executable. Install FUSE before mounting, for example on Debian / Ubuntu:
 
 ```bash
 sudo apt-get install fuse3
 ```
 
-- macOS: open the `.dmg` and move the app to Applications. Install macFUSE before mounting and allow the system extension if prompted
+- macOS: open the `.dmg` and move the app to Applications. Install macFUSE before mounting and allow the system extension if prompted. Make the CLI binary executable with `chmod +x`
 
-The CLI binary is `linkdisk.exe` on Windows and `linkdisk` on Linux / macOS.
+- Android: download `LinkDisk_<version>_android.apk`, allow installs from unknown sources, then open it. If a debug APK is already installed, uninstall it first because the release build uses a different signing key
+
+Later commands in this guide use `linkdisk`. On Windows, if you did not rename the file, replace `linkdisk` with `linkdisk-windows-x86_64.exe`.
 
 ## Desktop app: two computers
 
@@ -64,7 +75,9 @@ This is the usual path.
 
 The first invite is for cross-network use. **Other addresses** contains LAN invites. On the same LAN, pick the address the other computer can actually reach.
 
-Closing the window does not stop sharing. The app stays in the tray. Stop sharing from the window or the tray menu. To quit completely, choose **Quit** in the tray.
+After sharing starts, the window lists connected devices: host name, mount / CLI / phone, LAN or WAN, connected time, idle time, and any paths it is writing or locking. **Disconnect** kicks one device. That session must mount or connect again; the same invite still works.
+
+Closing the window does not stop sharing. The app stays in the tray. Stop sharing from the window or the tray menu. If devices are still connected, the app asks for confirmation first. To quit completely, choose **Quit** in the tray.
 
 ### On the other computer
 
@@ -83,13 +96,15 @@ Use the language menu in the top-right corner to switch between 中文 and Engli
 
 ## Command line: two computers
 
+Download the CLI binary for your system first, as described in Install.
+
 On the sharing computer:
 
 ```bash
 linkdisk share ./demo-share
 ```
 
-Leave that process running. Press `Ctrl+C` to stop sharing.
+Leave that process running. The terminal refreshes the device list when someone connects or leaves. Type `sessions` to print it again, or `kick <id>` to disconnect one device. Press `Ctrl+C` to stop sharing.
 
 On the other computer, check the connection first:
 
@@ -203,7 +218,7 @@ linkdisk empty-trash "INVITE"
 
 Restore refuses to overwrite a file that already exists at the original path. Emptying the trash cannot be undone.
 
-The desktop app cannot manage trash yet. Use the commands above, or look in `.linkdisk-trash` on the sharing computer.
+The desktop app cannot manage trash yet. Download the CLI binary and run the commands above, or look in `.linkdisk-trash` on the sharing computer.
 
 ## Try it on one computer
 
@@ -217,7 +232,9 @@ Use `127.0.0.1` only for this local test. Do not send that address to another de
 
 | Goal | Desktop app | CLI |
 | --- | --- | --- |
-| Stop sharing | Click **Stop sharing**, or use the tray menu | Press `Ctrl+C` in the share terminal |
+| See connected devices | The current-access list on the share card | The share terminal refreshes the list; you can also type `sessions` |
+| Disconnect one device | Click **Disconnect** next to that device | Type `kick <id>` |
+| Stop sharing | Click **Stop sharing**, or use the tray menu; confirm if devices are connected | Press `Ctrl+C` in the share terminal |
 | Unmount | Click **Unmount**, or use the tray menu | Press `Ctrl+C` in the mount terminal |
 | Close the window only | Sharing and mounting continue | Not applicable |
 | Quit completely | Choose **Quit** in the tray | Stop sharing and unmount first |
@@ -236,7 +253,7 @@ Access stays inside the folder you chose. `..`, absolute paths, and symlinks tha
 
 File operations run as the user currently logged in on the sharing computer. If the operating system denies that user access to a file, the remote side also fails. The remote side does not see the original Windows ACLs or Linux permission bits. When mounted on Linux / macOS, directories appear enterable and files appear readable and writable.
 
-One share currently has one invite. There is no read-only mode and no per-device revoke. To cut off access, stop sharing. A new share gets a new token and a new LAN certificate by default.
+One share currently has one invite. There is no read-only mode. You can disconnect the current session, but anyone who still has the invite can connect again. To cut off access completely, stop sharing. A new share gets a new token and a new LAN certificate by default.
 
 ### Is transfer encrypted
 
