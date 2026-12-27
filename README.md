@@ -31,7 +31,7 @@ Share a folder you can mount anywhere.
 
 ## 发布
 
-安装包发布在 [GitHub Releases](https://github.com/zh1018zzy/LinkDisk/releases)。文件名和安装步骤见使用手册的“安装”一节。
+安装包发布在 [GitHub Releases](https://github.com/zh1018zzy/LinkDisk/releases)。每一版的更新内容和修复内容见 [CHANGELOG.md](CHANGELOG.md)，文件名和安装步骤见使用手册的“安装”一节。
 
 Windows 和 macOS 安装包目前没有代码签名。Windows 可能出现 SmartScreen 提示，macOS 需要在“隐私与安全性”里允许打开。
 
