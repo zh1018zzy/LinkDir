@@ -6,4 +6,13 @@ fn main() {
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         winfsp::build::winfsp_link_delayload();
     }
+    // iOS 的 cargo 链接发生在 Xcode 编译 Swift 之前，App Group 路径必须编进 Rust 库。
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("ios") {
+        println!("cargo:rerun-if-changed=mobile/ios/ios_app_group.m");
+        cc::Build::new()
+            .file("mobile/ios/ios_app_group.m")
+            .flag("-fobjc-arc")
+            .compile("linkdisk_ios_app_group");
+        println!("cargo:rustc-link-lib=framework=Foundation");
+    }
 }

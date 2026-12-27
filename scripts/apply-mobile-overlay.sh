@@ -42,8 +42,6 @@ if [[ -d "$IOS" ]]; then
   mkdir -p "$DEST"
   cp "$MOBILE/ios/LinkDiskFileProvider.swift" "$DEST/"
   cp "$MOBILE/ios/Info.plist" "$DEST/"
-  mkdir -p "$IOS/Sources"
-  cp "$MOBILE/ios/LinkDiskAppGroup.swift" "$IOS/Sources/"
   python3 - "$IOS" <<'PY'
 import pathlib, sys
 root = pathlib.Path(sys.argv[1])
