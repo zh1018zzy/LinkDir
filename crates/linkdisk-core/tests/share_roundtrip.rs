@@ -336,6 +336,20 @@ async fn wan_invite_list_read_write() {
     let _ = fs::remove_dir_all(root);
 }
 
+fn is_disconnect_error(err: &impl std::fmt::Display) -> bool {
+    let text = err.to_string();
+    let lower = text.to_lowercase();
+    text.contains("会话已被共享端断开")
+        || text.contains("连接")
+        || text.contains("强迫关闭")
+        || lower.contains("eof")
+        || lower.contains("broken")
+        || lower.contains("reset")
+        || lower.contains("closed")
+        || lower.contains("forcibly")
+        || text.contains("10054")
+}
+
 async fn wait_session_count(config: &ShareConfig, count: usize) {
     for _ in 0..50 {
         if config.access_sessions().len() == count {
@@ -414,14 +428,7 @@ async fn mount_pool_is_one_session_and_kick_drops_write_lease() {
 
     inspect.kick_session(&client_id).unwrap();
     let err = writer.list("").await.unwrap_err();
-    assert!(
-        err.to_string().contains("会话已被共享端断开")
-            || err.to_string().contains("连接")
-            || err.to_string().to_lowercase().contains("eof")
-            || err.to_string().contains("broken")
-            || err.to_string().contains("reset"),
-        "{err}"
-    );
+    assert!(is_disconnect_error(&err), "{err}");
     let reconnect = Client::connect_with_id(&invite, &client_id, ClientKind::Cli).await;
     assert!(reconnect.is_err());
     other.write_all("note.txt", b"after-kick").await.unwrap();

@@ -42,8 +42,15 @@ impl ClientKind {
     }
 }
 
+/// 客户端显示名上限，与常见主机名上限一致。
+pub const MAX_CLIENT_NAME_LEN: usize = 255;
+
 /// 本机主机名，握手时带给共享端显示。
 pub fn local_client_name() -> String {
+    sanitize_client_name(&raw_local_client_name())
+}
+
+fn raw_local_client_name() -> String {
     #[cfg(windows)]
     {
         std::env::var("COMPUTERNAME").unwrap_or_else(|_| "windows".into())
@@ -67,8 +74,30 @@ pub fn local_client_name() -> String {
     }
 }
 
+/// 去掉控制字符并截到上限，避免长主机名导致握手失败。
+pub fn sanitize_client_name(name: &str) -> String {
+    let cleaned: String = name.chars().filter(|ch| !ch.is_control()).collect();
+    let trimmed = cleaned.trim();
+    if trimmed.is_empty() {
+        return "unknown".into();
+    }
+    if trimmed.len() <= MAX_CLIENT_NAME_LEN {
+        return trimmed.to_string();
+    }
+    let mut end = MAX_CLIENT_NAME_LEN;
+    while end > 0 && !trimmed.is_char_boundary(end) {
+        end -= 1;
+    }
+    let truncated = trimmed[..end].trim_end();
+    if truncated.is_empty() {
+        "unknown".into()
+    } else {
+        truncated.to_string()
+    }
+}
+
 pub fn validate_client_name(name: &str) -> Result<()> {
-    if name.len() > 64 || name.chars().any(|ch| ch.is_control()) {
+    if name.len() > MAX_CLIENT_NAME_LEN || name.chars().any(|ch| ch.is_control()) {
         return Err(CoreError::protocol(
             ErrorCode::InvalidRequest,
             "客户端名称不合法",
@@ -259,10 +288,38 @@ pub struct LiveSessionView {
 }
 
 fn display_name(name: &str) -> String {
-    let trimmed = name.trim();
-    if trimmed.is_empty() {
-        "unknown".into()
-    } else {
-        trimmed.to_string()
+    sanitize_client_name(name)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn accepts_github_macos_runner_hostname() {
+        let name = "sat12-dp152-ca6eb0e0-4c53-4fc8-a5b0-b46648ab57ec-56E45FD315DC.local";
+        assert!(name.len() > 64);
+        assert!(validate_client_name(name).is_ok());
+        assert_eq!(sanitize_client_name(name), name);
+    }
+
+    #[test]
+    fn rejects_name_longer_than_limit() {
+        let name = "a".repeat(MAX_CLIENT_NAME_LEN + 1);
+        assert!(validate_client_name(&name).is_err());
+        assert_eq!(sanitize_client_name(&name).len(), MAX_CLIENT_NAME_LEN);
+    }
+
+    #[test]
+    fn rejects_control_characters() {
+        assert!(validate_client_name("host\nname").is_err());
+        assert_eq!(sanitize_client_name("host\nname"), "hostname");
+    }
+
+    #[test]
+    fn local_client_name_is_valid() {
+        let name = local_client_name();
+        assert!(validate_client_name(&name).is_ok());
+        assert!(!name.is_empty());
     }
 }
