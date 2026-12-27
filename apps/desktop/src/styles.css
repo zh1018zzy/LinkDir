@@ -41,7 +41,7 @@ select {
 }
 
 .app {
-  max-width: 920px;
+  max-width: 720px;
   margin: 0 auto;
   display: grid;
   gap: 16px;
@@ -98,12 +98,36 @@ select {
   background: var(--panel-2);
   color: var(--accent);
   font-size: 13px;
+  font-weight: 650;
 }
 
-.grid {
+button.badge {
+  border: 0;
+}
+
+.tabs {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 16px;
+  gap: 6px;
+  padding: 4px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+
+.tab {
+  background: transparent;
+  color: var(--muted);
+  font-weight: 650;
+}
+
+.tab.active {
+  background: var(--panel-2);
+  color: var(--text);
+}
+
+.panel {
+  display: grid;
 }
 
 .card {
@@ -284,7 +308,6 @@ button:disabled {
 }
 
 @media (max-width: 800px) {
-  .grid,
   .hero,
   .footer {
     grid-template-columns: 1fr;

@@ -68,8 +68,8 @@ This is the usual path.
 
 ### On the sharing computer
 
-1. Open LinkDisk
-2. Under **Share a folder**, choose the folder
+1. Open LinkDisk and click **Share**
+2. Choose the folder to share
 3. Click **Start sharing**
 4. Copy the invite under **Send this** and send it to the other device
 
@@ -81,8 +81,8 @@ Closing the window does not stop sharing. The app stays in the tray. Stop sharin
 
 ### On the other computer
 
-1. Open LinkDisk
-2. Paste the invite under **Open another folder**
+1. Open LinkDisk and click **Connect**
+2. Paste the invite
 3. Choose a mount location:
    - Windows: pick a free drive letter
    - Linux / macOS: pick an empty folder

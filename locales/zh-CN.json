@@ -3,6 +3,8 @@
   "lang.label": "语言",
   "lang.zh": "中文",
   "lang.en": "English",
+  "nav.share": "共享",
+  "nav.mount": "连接",
   "status.sharing": "共享中",
   "status.mounted": "已挂载 {mountpoint}",
   "status.unmounted": "未挂载",

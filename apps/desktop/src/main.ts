@@ -62,6 +62,10 @@ type MessageState =
   | { kind: "text"; key: string; vars?: Record<string, string | number>; error: boolean }
   | { kind: "backend"; raw: string; error: boolean };
 
+type DesktopView = "share" | "mount";
+
+const viewKey = "linkdisk.view";
+
 const state = {
   folder: "",
   invite: "",
@@ -69,8 +73,29 @@ const state = {
   remotePath: "",
   entries: [] as RemoteEntry[],
   previewConnected: false,
+  view: readSavedView(),
   message: { kind: "none" } as MessageState,
 };
+
+function readSavedView(): DesktopView {
+  return localStorage.getItem(viewKey) === "mount" ? "mount" : "share";
+}
+
+function setView(view: DesktopView) {
+  state.view = view;
+  localStorage.setItem(viewKey, view);
+}
+
+function captureInputs() {
+  const sharePath = document.querySelector<HTMLInputElement>("#share-path");
+  if (sharePath) state.folder = sharePath.value;
+  const inviteInput = document.querySelector<HTMLInputElement>("#invite-input");
+  if (inviteInput) state.invite = inviteInput.value;
+  const driveSelect = document.querySelector<HTMLSelectElement>("#drive-select");
+  if (driveSelect) state.mountpoint = driveSelect.value;
+  const mountPath = document.querySelector<HTMLInputElement>("#mount-path");
+  if (mountPath) state.mountpoint = mountPath.value;
+}
 
 function previewMobile(): boolean {
   return new URLSearchParams(location.search).has("mobile");
@@ -208,13 +233,29 @@ function renderLegal(): string {
 
 function renderStatusBadges(status: AppStatus): string {
   const badges = [];
-  if (status.share.active) badges.push(`<div class="badge">${t("status.sharing")}</div>`);
+  if (status.share.active) {
+    badges.push(`<button class="badge" data-view="share">${t("status.sharing")}</button>`);
+  }
   if (status.mount.active) {
     badges.push(
-      `<div class="badge">${t("status.mounted", { mountpoint: status.mount.mountpoint || "" })}</div>`,
+      `<button class="badge" data-view="mount">${t("status.mounted", {
+        mountpoint: status.mount.mountpoint || "",
+      })}</button>`,
     );
   }
   return badges.join("");
+}
+
+function renderTabs(): string {
+  return `
+      <div class="tabs" role="tablist">
+        <button class="tab ${state.view === "share" ? "active" : ""}" data-view="share" role="tab" aria-selected="${
+          state.view === "share"
+        }">${t("nav.share")}</button>
+        <button class="tab ${state.view === "mount" ? "active" : ""}" data-view="mount" role="tab" aria-selected="${
+          state.view === "mount"
+        }">${t("nav.mount")}</button>
+      </div>`;
 }
 
 let pollTimer: number | undefined;
@@ -256,7 +297,9 @@ function ensurePolling(status: AppStatus) {
         lastSessionStamp = stamp;
         const host = document.querySelector("#share-sessions");
         if (!host) {
-          render(next);
+          const badges = document.querySelector(".badges");
+          if (badges) badges.innerHTML = renderStatusBadges(next);
+          bindViewSwitch();
           return;
         }
         host.outerHTML = renderSessions(next.share.sessions || []);
@@ -333,8 +376,12 @@ function render(status: AppStatus) {
         </div>
       </header>
 
-      <section class="grid">
-        <article class="card">
+      ${renderTabs()}
+
+      <section class="panel">
+        ${
+          state.view === "share"
+            ? `<article class="card">
           <h2>${t("share.title")}</h2>
           ${status.share.active ? "" : `<p class="hint">${t("share.hint")}</p>`}
           <input id="share-path" placeholder="${t("share.pathPlaceholder")}" value="${escapeHtml(state.folder || status.share.path || "")}" ${status.share.active ? "disabled" : ""} />
@@ -348,9 +395,8 @@ function render(status: AppStatus) {
           </div>
           ${status.share.active ? `<div class="invite-list">${shareInvites}</div>` : ""}
           ${status.share.active ? renderSessions(status.share.sessions) : ""}
-        </article>
-
-        <article class="card">
+        </article>`
+            : `<article class="card">
           <h2>${t("mount.title")}</h2>
           ${
             status.mount.active
@@ -373,7 +419,8 @@ function render(status: AppStatus) {
                  </div>
                  ${mountHint}`
           }
-        </article>
+        </article>`
+        }
       </section>
 
       <footer class="footer">
@@ -553,7 +600,23 @@ async function openRemote(path: string) {
   render(await currentStatus());
 }
 
+function bindViewSwitch() {
+  document.querySelectorAll<HTMLButtonElement>("[data-view]").forEach((button) => {
+    if (button.dataset.bound === "1") return;
+    button.dataset.bound = "1";
+    button.addEventListener("click", async () => {
+      const view = button.dataset.view;
+      if (view !== "share" && view !== "mount") return;
+      if (state.view === view) return;
+      captureInputs();
+      setView(view);
+      render(await refresh());
+    });
+  });
+}
+
 function bind(status: AppStatus) {
+  bindViewSwitch();
   document.querySelector<HTMLSelectElement>("#locale-select")?.addEventListener("change", async (event) => {
     const value = (event.target as HTMLSelectElement).value;
     if (value !== "zh-CN" && value !== "en") return;
@@ -568,9 +631,14 @@ function bind(status: AppStatus) {
   });
 
   document.querySelector("#pick-folder")?.addEventListener("click", async () => {
-    const selected = await open({ directory: true, multiple: false, title: t("dialog.pickShare") });
-    if (typeof selected === "string") {
-      state.folder = selected;
+    try {
+      const selected = await open({ directory: true, multiple: false, title: t("dialog.pickShare") });
+      if (typeof selected === "string") {
+        state.folder = selected;
+        render(await refresh());
+      }
+    } catch (error) {
+      setBackendError(error);
       render(await refresh());
     }
   });
@@ -637,9 +705,14 @@ function bind(status: AppStatus) {
   });
 
   document.querySelector("#pick-mount")?.addEventListener("click", async () => {
-    const selected = await open({ directory: true, multiple: false, title: t("dialog.pickMount") });
-    if (typeof selected === "string") {
-      state.mountpoint = selected;
+    try {
+      const selected = await open({ directory: true, multiple: false, title: t("dialog.pickMount") });
+      if (typeof selected === "string") {
+        state.mountpoint = selected;
+        render(await refresh());
+      }
+    } catch (error) {
+      setBackendError(error);
       render(await refresh());
     }
   });

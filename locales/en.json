@@ -3,6 +3,8 @@
   "lang.label": "Language",
   "lang.zh": "中文",
   "lang.en": "English",
+  "nav.share": "Share",
+  "nav.mount": "Connect",
   "status.sharing": "Sharing",
   "status.mounted": "Mounted {mountpoint}",
   "status.unmounted": "Not mounted",
