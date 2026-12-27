@@ -8,6 +8,7 @@ import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
 import android.provider.DocumentsProvider
+import android.webkit.MimeTypeMap
 import org.json.JSONArray
 import java.io.File
 import java.io.FileNotFoundException
@@ -26,19 +27,25 @@ class LinkDiskDocumentsProvider : DocumentsProvider() {
         val cursor = MatrixCursor(projection ?: ROOT_COLUMNS)
         val row = cursor.newRow()
         row.add(DocumentsContract.Root.COLUMN_ROOT_ID, "linkdisk")
-        row.add(DocumentsContract.Root.COLUMN_DOCUMENT_ID, "")
+        row.add(DocumentsContract.Root.COLUMN_DOCUMENT_ID, ROOT_DOC)
         row.add(DocumentsContract.Root.COLUMN_TITLE, displayName())
+        row.add(DocumentsContract.Root.COLUMN_SUMMARY, rootSummary())
         row.add(
             DocumentsContract.Root.COLUMN_FLAGS,
-            DocumentsContract.Root.FLAG_SUPPORTS_CREATE or DocumentsContract.Root.FLAG_SUPPORTS_IS_CHILD,
+            DocumentsContract.Root.FLAG_SUPPORTS_CREATE or
+                DocumentsContract.Root.FLAG_SUPPORTS_IS_CHILD,
         )
         row.add(DocumentsContract.Root.COLUMN_MIME_TYPES, "*/*")
+        row.add(DocumentsContract.Root.COLUMN_ICON, context?.applicationInfo?.icon ?: 0)
         return cursor
     }
 
     override fun queryDocument(documentId: String, projection: Array<out String>?): Cursor {
         val cursor = MatrixCursor(projection ?: DOCUMENT_COLUMNS)
-        addDocument(cursor, documentId, if (documentId.isEmpty()) displayName() else documentId.substringAfterLast('/'), documentId.isEmpty() || isDirectory(documentId))
+        val remote = remotePath(documentId)
+        val isDir = remote.isEmpty() || isDirectory(remote)
+        val name = if (remote.isEmpty()) displayName() else remote.substringAfterLast('/')
+        addDocument(cursor, if (remote.isEmpty()) ROOT_DOC else remote, name, isDir)
         return cursor
     }
 
@@ -48,7 +55,7 @@ class LinkDiskDocumentsProvider : DocumentsProvider() {
         sortOrder: String?,
     ): Cursor {
         val cursor = MatrixCursor(projection ?: DOCUMENT_COLUMNS)
-        val json = LinkDiskNative.listJson(parentDocumentId) ?: throw FileNotFoundException(parentDocumentId)
+        val json = LinkDiskNative.listJson(remotePath(parentDocumentId)) ?: return cursor
         val entries = JSONArray(json)
         for (index in 0 until entries.length()) {
             val entry = entries.getJSONObject(index)
@@ -70,28 +77,30 @@ class LinkDiskDocumentsProvider : DocumentsProvider() {
         signal: CancellationSignal?,
     ): ParcelFileDescriptor {
         val context = context ?: error("missing context")
-        val file = cacheFile(context.cacheDir, "linkdisk-open", documentId)
+        val remote = remotePath(documentId)
+        val file = cacheFile(context.cacheDir, "linkdisk-open", remote)
         file.parentFile?.mkdirs()
-        if (LinkDiskNative.readTo(documentId, file.absolutePath) != 0) {
-            throw FileNotFoundException(documentId)
+        if (LinkDiskNative.readTo(remote, file.absolutePath) != 0) {
+            throw FileNotFoundException(remote)
         }
         val parsed = ParcelFileDescriptor.parseMode(mode)
         val writable = mode.contains("w")
         return ParcelFileDescriptor.open(file, parsed, Handler(Looper.getMainLooper())) {
-            if (writable && LinkDiskNative.writeFrom(file.absolutePath, documentId) != 0) {
-                throw java.io.IOException("write-back failed: $documentId")
+            if (writable && LinkDiskNative.writeFrom(file.absolutePath, remote) != 0) {
+                throw java.io.IOException("write-back failed: $remote")
             }
-            notifyPath(documentId)
+            notifyPath(remote)
         }
     }
 
     override fun createDocument(parentDocumentId: String, mimeType: String, displayName: String): String {
-        val path = if (parentDocumentId.isEmpty()) displayName else "$parentDocumentId/$displayName"
+        val parent = remotePath(parentDocumentId)
+        val path = if (parent.isEmpty()) displayName else "$parent/$displayName"
         if (mimeType == DocumentsContract.Document.MIME_TYPE_DIR) {
             if (LinkDiskNative.mkdir(path) != 0) {
                 throw FileNotFoundException(path)
             }
-            notifyPath(parentDocumentId)
+            notifyPath(parent)
             return path
         }
         val context = context ?: throw FileNotFoundException(path)
@@ -101,37 +110,48 @@ class LinkDiskDocumentsProvider : DocumentsProvider() {
         if (LinkDiskNative.writeFrom(file.absolutePath, path) != 0) {
             throw FileNotFoundException(path)
         }
-        notifyPath(parentDocumentId)
+        notifyPath(parent)
         notifyPath(path)
         return path
     }
 
     override fun deleteDocument(documentId: String) {
-        if (LinkDiskNative.unlink(documentId) != 0) {
-            throw FileNotFoundException(documentId)
+        val remote = remotePath(documentId)
+        if (LinkDiskNative.unlink(remote) != 0) {
+            throw FileNotFoundException(remote)
         }
-        notifyPath(documentId.substringBeforeLast('/', ""))
-        notifyPath(documentId)
+        notifyPath(remote.substringBeforeLast('/', ""))
+        notifyPath(remote)
     }
 
     override fun renameDocument(documentId: String, displayName: String): String {
-        val parent = documentId.substringBeforeLast('/', "")
-        val dest = if (parent.isEmpty() || parent == documentId) displayName else "$parent/$displayName"
-        if (LinkDiskNative.rename(documentId, dest) != 0) {
-            throw FileNotFoundException(documentId)
+        val remote = remotePath(documentId)
+        val parent = remote.substringBeforeLast('/', "")
+        val dest = if (parent.isEmpty() || parent == remote) displayName else "$parent/$displayName"
+        if (LinkDiskNative.rename(remote, dest) != 0) {
+            throw FileNotFoundException(remote)
         }
         notifyPath(parent)
-        notifyPath(documentId)
+        notifyPath(remote)
         notifyPath(dest)
         return dest
     }
 
     override fun getDocumentType(documentId: String): String {
-        return if (documentId.isEmpty() || isDirectory(documentId)) {
+        val remote = remotePath(documentId)
+        return if (remote.isEmpty() || isDirectory(remote)) {
             DocumentsContract.Document.MIME_TYPE_DIR
         } else {
-            "application/octet-stream"
+            mimeType(remote.substringAfterLast('/'))
         }
+    }
+
+    override fun isChildDocument(parentDocumentId: String, documentId: String): Boolean {
+        val parent = remotePath(parentDocumentId)
+        val child = remotePath(documentId)
+        if (child.isEmpty()) return false
+        if (parent.isEmpty()) return true
+        return child == parent || child.startsWith("$parent/")
     }
 
     private fun isDirectory(documentId: String): Boolean {
@@ -159,7 +179,7 @@ class LinkDiskDocumentsProvider : DocumentsProvider() {
         row.add(DocumentsContract.Document.COLUMN_DISPLAY_NAME, name)
         row.add(
             DocumentsContract.Document.COLUMN_MIME_TYPE,
-            if (isDir) DocumentsContract.Document.MIME_TYPE_DIR else "application/octet-stream",
+            if (isDir) DocumentsContract.Document.MIME_TYPE_DIR else mimeType(name),
         )
         row.add(DocumentsContract.Document.COLUMN_SIZE, size)
         row.add(DocumentsContract.Document.COLUMN_LAST_MODIFIED, modified)
@@ -170,7 +190,7 @@ class LinkDiskDocumentsProvider : DocumentsProvider() {
     }
 
     private fun documentFlags(id: String, isDir: Boolean): Int {
-        if (id.isEmpty()) {
+        if (remotePath(id).isEmpty()) {
             return DocumentsContract.Document.FLAG_DIR_SUPPORTS_CREATE
         }
         return if (isDir) {
@@ -191,19 +211,32 @@ class LinkDiskDocumentsProvider : DocumentsProvider() {
 
     private fun notifyPath(documentId: String) {
         val resolver = context?.contentResolver ?: return
-        val uri = DocumentsContract.buildDocumentUri(AUTHORITY, documentId)
+        val id = if (documentId.isEmpty()) ROOT_DOC else documentId
+        val uri = DocumentsContract.buildDocumentUri(AUTHORITY, id)
         resolver.notifyChange(uri, null)
-        resolver.notifyChange(DocumentsContract.buildChildDocumentsUri(AUTHORITY, documentId), null)
+        resolver.notifyChange(DocumentsContract.buildChildDocumentsUri(AUTHORITY, id), null)
+    }
+
+    private fun remotePath(documentId: String): String {
+        return if (documentId.isEmpty() || documentId == ROOT_DOC) "" else documentId
+    }
+
+    private fun mimeType(name: String): String {
+        val ext = name.substringAfterLast('.', "").lowercase()
+        return MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "application/octet-stream"
     }
 
     companion object {
         private const val AUTHORITY = "app.linkdisk.desktop.documents"
+        private const val ROOT_DOC = "root"
         private val ROOT_COLUMNS = arrayOf(
             DocumentsContract.Root.COLUMN_ROOT_ID,
             DocumentsContract.Root.COLUMN_DOCUMENT_ID,
             DocumentsContract.Root.COLUMN_TITLE,
+            DocumentsContract.Root.COLUMN_SUMMARY,
             DocumentsContract.Root.COLUMN_FLAGS,
             DocumentsContract.Root.COLUMN_MIME_TYPES,
+            DocumentsContract.Root.COLUMN_ICON,
         )
         private val DOCUMENT_COLUMNS = arrayOf(
             DocumentsContract.Document.COLUMN_DOCUMENT_ID,
@@ -219,5 +252,11 @@ class LinkDiskDocumentsProvider : DocumentsProvider() {
         val language = context?.resources?.configuration?.locales?.get(0)?.language
             ?: java.util.Locale.getDefault().language
         return if (language.startsWith("zh")) "连盘" else "LinkDisk"
+    }
+
+    private fun rootSummary(): String {
+        val language = context?.resources?.configuration?.locales?.get(0)?.language
+            ?: java.util.Locale.getDefault().language
+        return if (language.startsWith("zh")) "已连接的共享文件夹" else "Connected shared folder"
     }
 }

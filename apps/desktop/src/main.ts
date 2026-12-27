@@ -76,6 +76,7 @@ const state = {
   previewConnected: false,
   previewSharing: false,
   openedRemote: false,
+  uploading: false,
   view: readSavedView(),
   message: { kind: "none" } as MessageState,
 };
@@ -345,6 +346,7 @@ async function syncBackendLocale() {
 function render(status: AppStatus) {
   const root = document.querySelector<HTMLDivElement>("#app");
   if (!root) return;
+  document.body.dataset.platform = status.android || previewAndroid() ? "android" : status.mobile || previewMobile() ? "mobile" : "desktop";
   if (status.android || previewAndroid()) {
     renderAndroid(status);
     return;
@@ -514,7 +516,7 @@ function renderAndroidConnect(status: AppStatus): string {
             ? `<div class="row">
                 ${state.remotePath ? `<button class="secondary" id="remote-up">${t("mobile.up")}</button>` : ""}
                 <button class="secondary" id="remote-mkdir">${t("mobile.mkdir")}</button>
-                <button id="remote-upload">${t("mobile.upload")}</button>
+                <button id="remote-upload" ${state.uploading ? "disabled" : ""}>${t("mobile.upload")}</button>
                 ${state.openedRemote ? `<button class="secondary" id="remote-sync">${t("mobile.sync")}</button>` : ""}
               </div>
               <input id="upload-input" type="file" hidden />
@@ -636,7 +638,7 @@ function renderMobile(status: AppStatus) {
             ? `<div class="row">
                 ${state.remotePath ? `<button class="secondary" id="remote-up">${t("mobile.up")}</button>` : ""}
                 <button class="secondary" id="remote-mkdir">${t("mobile.mkdir")}</button>
-                <button id="remote-upload">${t("mobile.upload")}</button>
+                <button id="remote-upload" ${state.uploading ? "disabled" : ""}>${t("mobile.upload")}</button>
                 ${state.openedRemote ? `<button class="secondary" id="remote-sync">${t("mobile.sync")}</button>` : ""}
               </div>
               <input id="upload-input" type="file" hidden />
@@ -731,21 +733,27 @@ function bindMobile() {
   });
   const uploadInput = document.querySelector<HTMLInputElement>("#upload-input");
   document.querySelector("#remote-upload")?.addEventListener("click", async () => {
+    if (state.uploading) return;
     try {
-      if (isPreviewOnly()) {
+      if (isPreviewOnly() || isAndroidClient()) {
         uploadInput?.click();
         return;
       }
       const selected = await open({ multiple: false, title: t("mobile.upload") });
       if (typeof selected === "string") {
+        state.uploading = true;
+        setMessage("mobile.uploading", { name: selected.split(/[\\/]/).pop() || selected, percent: 0 });
+        render(await currentStatus());
         await invoke("upload_remote", { local: selected, dir: state.remotePath });
         await refreshRemote();
         setMessage("mobile.uploaded");
+        state.uploading = false;
         render(await currentStatus());
         return;
       }
       if (selected === null) return;
     } catch {
+      state.uploading = false;
       uploadInput?.click();
     }
   });
@@ -758,15 +766,16 @@ function bindMobile() {
           ...state.entries,
           { name: file.name, path: joinRemote(state.remotePath, file.name), isDir: false, size: file.size },
         ];
+        setMessage("mobile.uploaded");
       } else {
-        const data = Array.from(new Uint8Array(await file.arrayBuffer()));
-        await invoke("upload_remote_bytes", { dir: state.remotePath, name: file.name, data });
+        await uploadFileInChunks(file);
         await refreshRemote();
+        setMessage("mobile.uploaded");
       }
-      setMessage("mobile.uploaded");
     } catch (error) {
       setBackendError(error);
     }
+    state.uploading = false;
     uploadInput.value = "";
     render(await currentStatus());
   });
@@ -786,6 +795,8 @@ function bindMobile() {
           state.openedRemote = true;
           setMessage("mobile.openedWrite", { name: path });
         } else {
+          setMessage("mobile.opening", { name: path });
+          render(await currentStatus());
           await invoke("open_remote_file", { path });
           state.openedRemote = true;
           setMessage("mobile.openedWrite", { name: path });
@@ -843,6 +854,32 @@ function isPreviewOnly(): boolean {
     (previewMobile() || previewAndroid()) &&
     !(window as Window & { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__
   );
+}
+
+function isAndroidClient(): boolean {
+  return previewAndroid() || document.body.dataset.platform === "android";
+}
+
+async function uploadFileInChunks(file: File) {
+  state.uploading = true;
+  setMessage("mobile.uploading", { name: file.name, percent: 0 });
+  render(await currentStatus());
+  const id = await invoke<string>("upload_begin", { dir: state.remotePath, name: file.name });
+  const chunkSize = 256 * 1024;
+  let offset = 0;
+  while (offset < file.size) {
+    const chunk = new Uint8Array(await file.slice(offset, offset + chunkSize).arrayBuffer());
+    await invoke("upload_append", { id, data: Array.from(chunk) });
+    offset += chunk.byteLength;
+    const percent = file.size === 0 ? 100 : Math.min(100, Math.round((offset * 100) / file.size));
+    setMessage("mobile.uploading", { name: file.name, percent });
+    const footer = document.querySelector(".footer span:last-child");
+    if (footer) footer.textContent = t("mobile.uploading", { name: file.name, percent });
+  }
+  if (file.size === 0) {
+    await invoke("upload_append", { id, data: [] });
+  }
+  await invoke("upload_finish", { id });
 }
 
 function joinRemote(dir: string, name: string): string {

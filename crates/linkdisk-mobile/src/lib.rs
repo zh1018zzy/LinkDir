@@ -13,6 +13,8 @@ use serde::Serialize;
 use tokio::runtime::Runtime;
 
 static RUNTIME: OnceLock<Runtime> = OnceLock::new();
+static UPLOADS: LazyLock<Mutex<HashMap<String, UploadState>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
 static STATE: LazyLock<Mutex<State>> = LazyLock::new(|| {
     Mutex::new(State {
         storage_dir: None,
@@ -39,6 +41,11 @@ struct OpenedCopy {
     local: PathBuf,
     size: u64,
     modified_ms: u128,
+}
+
+struct UploadState {
+    remote: String,
+    local: PathBuf,
 }
 
 #[derive(Serialize)]
@@ -255,6 +262,68 @@ pub fn upload_from(local: &str, dir: &str) -> Result<String, String> {
     let remote = join_remote(dir, name)?;
     write_from(local, &remote)?;
     Ok(remote)
+}
+
+pub fn upload_begin(dir: &str, name: &str) -> Result<String, String> {
+    let remote = join_remote(dir, name)?;
+    let id = format!(
+        "{}-{}",
+        std::time::SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|value| value.as_millis())
+            .unwrap_or(0),
+        remote.replace('/', "_")
+    );
+    let local = upload_dir()?.join(&id);
+    if let Some(parent) = local.parent() {
+        std::fs::create_dir_all(parent).map_err(|err| err.to_string())?;
+    }
+    std::fs::write(&local, []).map_err(|err| err.to_string())?;
+    UPLOADS
+        .lock()
+        .expect("上传锁")
+        .insert(id.clone(), UploadState { remote, local });
+    Ok(id)
+}
+
+pub fn upload_append(id: &str, bytes: &[u8]) -> Result<(), String> {
+    let local = {
+        let uploads = UPLOADS.lock().expect("上传锁");
+        uploads
+            .get(id)
+            .map(|item| item.local.clone())
+            .ok_or_else(|| "upload_missing".to_string())?
+    };
+    use std::io::Write;
+    let mut file = std::fs::OpenOptions::new()
+        .append(true)
+        .open(&local)
+        .map_err(|err| err.to_string())?;
+    file.write_all(bytes).map_err(|err| err.to_string())
+}
+
+pub fn upload_finish(id: &str) -> Result<String, String> {
+    let state = UPLOADS
+        .lock()
+        .expect("上传锁")
+        .remove(id)
+        .ok_or_else(|| "upload_missing".to_string())?;
+    let result = write_from(&state.local.display().to_string(), &state.remote);
+    let _ = std::fs::remove_file(&state.local);
+    result?;
+    Ok(state.remote)
+}
+
+fn upload_dir() -> Result<PathBuf, String> {
+    let dir = STATE
+        .lock()
+        .expect("手机会话锁")
+        .storage_dir
+        .clone()
+        .unwrap_or_else(std::env::temp_dir)
+        .join("linkdisk-upload");
+    std::fs::create_dir_all(&dir).map_err(|err| err.to_string())?;
+    Ok(dir)
 }
 
 pub fn prepare_open(remote: &str) -> Result<String, String> {
@@ -763,5 +832,30 @@ mod android {
                 1
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn chunked_upload_keeps_appended_bytes_until_finish() {
+        let dir = std::env::temp_dir().join(format!(
+            "linkdisk-upload-test-{}",
+            std::time::SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_millis()
+        ));
+        set_storage_dir(&dir);
+        let id = upload_begin("", "note.txt").unwrap();
+        upload_append(&id, b"hello ").unwrap();
+        upload_append(&id, b"world").unwrap();
+        let local = dir.join("linkdisk-upload").join(&id);
+        assert_eq!(std::fs::read(&local).unwrap(), b"hello world");
+        let finished = upload_finish(&id);
+        assert!(finished.is_err());
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

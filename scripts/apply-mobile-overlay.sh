@@ -56,6 +56,25 @@ if "LinkDiskDocumentsProvider" not in text:
         </provider>
 """
     text = text.replace("</application>", provider + "\n    </application>", 1)
+if "LinkDiskOpenProvider" not in text:
+    opener = """
+        <provider
+            android:name=".LinkDiskOpenProvider"
+            android:authorities="app.linkdisk.desktop.open"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+"""
+    text = text.replace("</application>", opener + "\n    </application>", 1)
+if "<queries>" not in text:
+    queries = """
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:mimeType="*/*" />
+        </intent>
+    </queries>
+"""
+    text = text.replace("<application", queries + "\n    <application", 1)
 if "LinkDiskShareService" not in text:
     service = """
         <service

@@ -292,12 +292,16 @@ async fn connect_client(invite: String) -> Result<ClientView, String> {
     let status = tokio::task::spawn_blocking(move || linkdisk_mobile::connect(&invite))
         .await
         .map_err(|err| format!("connect_failed:{err}"))??;
+    #[cfg(target_os = "android")]
+    android::notify_roots();
     Ok(ClientView::from(status))
 }
 
 #[tauri::command]
 fn disconnect_client() -> ClientView {
     linkdisk_mobile::disconnect();
+    #[cfg(target_os = "android")]
+    android::notify_roots();
     ClientView::from(linkdisk_mobile::status())
 }
 
@@ -355,6 +359,30 @@ async fn upload_remote_bytes(dir: String, name: String, data: Vec<u8>) -> Result
 }
 
 #[tauri::command]
+async fn upload_begin(dir: String, name: String) -> Result<String, String> {
+    tokio::task::spawn_blocking(move || linkdisk_mobile::upload_begin(&dir, &name))
+        .await
+        .map_err(|err| format!("write_failed:{err}"))?
+        .map_err(|err| format!("write_failed:{err}"))
+}
+
+#[tauri::command]
+async fn upload_append(id: String, data: Vec<u8>) -> Result<(), String> {
+    tokio::task::spawn_blocking(move || linkdisk_mobile::upload_append(&id, &data))
+        .await
+        .map_err(|err| format!("write_failed:{err}"))?
+        .map_err(|err| format!("write_failed:{err}"))
+}
+
+#[tauri::command]
+async fn upload_finish(id: String) -> Result<String, String> {
+    tokio::task::spawn_blocking(move || linkdisk_mobile::upload_finish(&id))
+        .await
+        .map_err(|err| format!("write_failed:{err}"))?
+        .map_err(|err| format!("write_failed:{err}"))
+}
+
+#[tauri::command]
 async fn mkdir_remote(dir: String, name: String) -> Result<String, String> {
     tokio::task::spawn_blocking(move || {
         let remote = linkdisk_mobile::join_remote(&dir, &name)?;
@@ -388,7 +416,12 @@ async fn rename_remote(from: String, name: String) -> Result<String, String> {
 }
 
 fn open_local_file(app: &AppHandle, path: &str) -> Result<(), String> {
-    #[cfg(any(target_os = "android", target_os = "ios"))]
+    #[cfg(target_os = "android")]
+    {
+        let _ = app;
+        android::open_file(path)
+    }
+    #[cfg(target_os = "ios")]
     {
         use tauri_plugin_opener::OpenerExt;
         app.opener()
@@ -817,6 +850,9 @@ pub fn run() {
             sync_opened_files,
             upload_remote,
             upload_remote_bytes,
+            upload_begin,
+            upload_append,
+            upload_finish,
             mkdir_remote,
             delete_remote,
             rename_remote

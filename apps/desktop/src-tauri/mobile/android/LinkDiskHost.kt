@@ -6,6 +6,7 @@ import android.os.Build
 import android.os.Environment
 import android.provider.DocumentsContract
 import android.provider.Settings
+import android.webkit.MimeTypeMap
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -124,5 +125,43 @@ object LinkDiskHost {
     @JvmStatic
     fun stopShareService() {
         LinkDiskShareService.stop(LinkDiskApp.instance)
+    }
+
+    @JvmStatic
+    fun openFile(path: String): String {
+        return try {
+            val app = LinkDiskApp.instance
+            val file = File(path)
+            if (!file.isFile) {
+                return "error:open_path_failed"
+            }
+            val uri = LinkDiskOpenProvider.uriFor(file)
+            val mime = mimeType(file.name)
+            val view = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, mime)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+            }
+            val chooser = Intent.createChooser(view, null).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            app.startActivity(chooser)
+            ""
+        } catch (_: Exception) {
+            "error:android_open_failed"
+        }
+    }
+
+    @JvmStatic
+    fun notifyRoots() {
+        val uri = DocumentsContract.buildRootsUri("app.linkdisk.desktop.documents")
+        LinkDiskApp.instance.contentResolver.notifyChange(uri, null)
+    }
+
+    private fun mimeType(name: String): String {
+        val ext = name.substringAfterLast('.', "").lowercase()
+        return MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "*/*"
     }
 }
