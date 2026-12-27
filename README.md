@@ -2,31 +2,24 @@
 
 Share a folder you can mount anywhere.
 
-中文名连盘。开源的个人文件共享盘：一台设备共享本地目录，其他设备把它挂成类似本地盘来用。文件始终留在共享端，不先同步再打开。
+中文名连盘。把一台电脑上的文件夹共享出去，另一台电脑或手机打开它。文件留在共享的那台电脑上，打开时再读取，不会先整份复制过去。
 
-当前可以在局域网通过 TLS 连接，也可以把加密邀请码发给其他网络上的设备。Windows 能把共享挂成盘符；macOS / Linux 挂载走 FUSE。桌面客户端在 Windows 上挂盘符，在 macOS / Linux 上挂到文件夹。
-
-日常安装、互挂、邀请码选择和排错见使用手册：
+日常安装、互访和排错见使用手册：
 
 - 中文：[docs/user-guide.md](docs/user-guide.md)
 - English: [docs/user-guide.en.md](docs/user-guide.en.md)
 
-## 能做什么
+## 日常使用
 
-- `linkdisk share <目录>`：把本机目录共享出去，打印邀请码
-- 另一台机器用邀请码列目录、读文件、写回、建目录、改名、删除
-- `linkdisk mount <邀请码>`：把远程共享挂到本机
-- 桌面客户端：选择文件夹共享、复制邀请码、挂载/卸载；关闭窗口后留在托盘
-- 共享端可以看到当前访问设备，并断开其中一台；停止共享前如果还有人在访问，会先确认
-- 手机访问端：粘贴邀请码后浏览共享；Android 的“文件”和 iOS 的“文件”App 可以打开这些文件。共享仍放在电脑上
-- 删除进入共享端回收站，可用 `trash` / `restore` / `empty-trash` 查看、还原或清空
-- 路径被限制在共享根目录内，不能用 `..` 逃出共享范围
-- 没有邀请码不能访问。拿到完整邀请码后，可以读写这一个共享文件夹；当前没有只读模式
-- 局域网走 TCP + TLS，邀请码里带证书指纹；跨网络走 QUIC（底层 UDP）加密通道，中继只能转发密文
-- 挂载过程中如果连接断开，会丢掉坏连接并自动重连一次
-- 同一文件同一时刻只允许一台设备写入；写租约在关闭文件或超时后释放
-- 整文件写回时如果原文件已经变化，会留下冲突副本，避免直接覆盖
-- Linux / macOS 挂载会把 POSIX 范围锁和 `flock` 转到共享端；锁超时或进程关闭后释放
+- 选择一个文件夹开始共享，把邀请码发给对方
+- 另一台电脑粘贴邀请码后，可以挂成盘符或本地文件夹
+- 关闭窗口后程序留在托盘，共享和挂载继续
+- 可以看到谁正在访问，也可以断开其中一台
+- 手机粘贴邀请码后可以浏览这些文件，也可以在系统“文件”里打开
+- 删除的文件会进入共享端回收站
+- 没有邀请码无法访问。拿到邀请码的人可以读写这一个文件夹
+
+从源码编译、命令行和许可证说明在下面。
 
 ## 环境
 
@@ -36,17 +29,11 @@ Share a folder you can mount anywhere.
 - macOS / Linux 挂载需要系统已安装 FUSE（macOS 可用 macFUSE）
 - 从源码编译 Windows 挂载功能时需要 LLVM/`libclang`，并设置 `LIBCLANG_PATH`
 
-## 在线编译
+## 发布
 
-GitHub Actions 会在 `main` 推送和 Pull Request 上测试，并编译 Windows、Linux、macOS 的命令行程序和桌面安装包。打开仓库的 Actions 页面，进入对应的 CI 运行记录即可下载产物。
+安装包发布在 [GitHub Releases](https://github.com/zh1018zzy/LinkDisk/releases)。文件名和安装步骤见使用手册的“安装”一节。
 
-打 `v*` 标签后，Release 工作流会再编译一遍，并把安装包发布到 GitHub Releases。也可以在 Actions 里手动运行 Release 工作流，只生成产物、不创建 Release。
-
-Windows 发布页上会有两个文件：`LinkDisk_<版本>_x64-setup.exe` 是桌面安装包，`linkdisk-windows-x86_64.exe` 是命令行程序。桌面安装包不附带命令行。Linux 和 macOS 也同样分成桌面包装和命令行程序。文件名对照见使用手册的“安装”一节。
-
-手机端是访问端：电脑继续共享，手机粘贴邀请码后浏览文件。Android 通过 DocumentsProvider 出现在系统文件选择器里；iOS 的 File Provider 源码会在 `tauri ios init` 之后复制进工程。Release 会打出正式签名的 Android APK 和未签名的 iOS 包。真机安装 iOS 包还需要 Apple 开发者签名。日常 Mobile 工作流仍打 debug APK，方便没有发布密钥的检查。
-
-当前在线包未做 Windows / macOS 代码签名。Windows 可能出现 SmartScreen 提示，macOS 需要在“隐私与安全性”里允许打开。
+Windows 和 macOS 安装包目前没有代码签名。Windows 可能出现 SmartScreen 提示，macOS 需要在“隐私与安全性”里允许打开。
 
 ## 编译
 

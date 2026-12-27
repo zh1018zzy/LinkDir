@@ -30,15 +30,15 @@ Install LinkDisk on both devices. Sharing alone does not need a mount driver. Mo
 
 Also note:
 
-- Both sides should run the same generation of LinkDisk. The current protocol version is `7`
-- LAN access uses TCP. The sharing computer must allow LinkDisk through the firewall. The Windows installer opens ports `17420-17440`
-- Cross-network access uses QUIC over UDP. Both sides need internet access. If the network blocks UDP, the connection may be slow or fail
+- Use the same version on both sides. An older invite may not connect to a newer release
+- On the same network, allow LinkDisk through the firewall on the sharing computer. The Windows installer opens the ports it needs
+- On different networks, both sides need internet access. Some office networks block this kind of connection, so it may be slow or fail
 
 Current packages are not code-signed for Windows or macOS. Windows may show a SmartScreen prompt. On macOS, allow the app in Privacy & Security.
 
 ## Install
 
-Download the files for your system from [GitHub Releases](https://github.com/zh1018zzy/LinkDisk/releases) or the repository Actions page. Each desktop system has both a desktop package and a separate CLI binary. The desktop package installs the graphical app only. Listing, restoring, and emptying the trash currently need the CLI.
+Download the files for your system from [GitHub Releases](https://github.com/zh1018zzy/LinkDisk/releases). Each desktop system has both a desktop package and a separate command-line program. The desktop package installs the app only. Listing, restoring, and emptying the trash currently need the command-line program.
 
 | System | Desktop package | CLI binary |
 | --- | --- | --- |
@@ -58,7 +58,7 @@ sudo apt-get install fuse3
 
 - macOS: open the `.dmg` and move the app to Applications. Install macFUSE before mounting and allow the system extension if prompted. Make the CLI binary executable with `chmod +x`
 
-- Android: download `LinkDisk_<version>_android.apk`, allow installs from unknown sources, then open it. If a debug APK is already installed, uninstall it first because the release build uses a different signing key
+- Android: download `LinkDisk_<version>_android.apk`, allow installs from unknown sources, then open it. If a test build is already installed, uninstall it first
 
 Later commands in this guide use `linkdisk`. On Windows, if you did not rename the file, replace `linkdisk` with `linkdisk-windows-x86_64.exe`.
 
@@ -75,7 +75,7 @@ This is the usual path.
 
 On the same network, open **Other same-network addresses** and pick one the other computer can reach.
 
-When someone connects, the window shows the device name and where it connected from. A file being edited is shown. **Disconnect** kicks one device. That device must connect again; the same invite still works.
+When someone connects, the window shows the device name and where it connected from. A file being edited is shown. **Disconnect** drops one device. That device needs to connect again; the same invite still works.
 
 Closing the window does not stop sharing. The app stays in the tray. Stop sharing from the window or the tray menu. If devices are still connected, the app asks for confirmation first. To quit completely, choose **Quit** in the tray.
 
@@ -93,6 +93,17 @@ When finished, close programs that are using those files, then unmount. Do not f
 The desktop app can share one folder and mount one location at a time. Stop the current share or unmount before switching.
 
 Use the language menu in the top-right corner to switch between 中文 and English.
+
+## Phone
+
+A phone opens a folder that is already shared from a computer. The files stay on that computer.
+
+1. Start sharing on the computer and copy the invite
+2. Open LinkDisk on the phone, paste the invite, and tap **Connect**
+3. Open folders and files from the list
+4. You can also find LinkDisk in the system Files app
+
+Keep the computer awake and keep LinkDisk sharing. Tap **Disconnect** on the phone when you are done.
 
 ## Command line: two computers
 
@@ -149,18 +160,18 @@ A share usually prints two kinds of invite.
 **Cross-network invite**, starting with `iroh:`:
 
 ```text
-iroh:endpoint...#token
+iroh:...
 ```
 
-Use this when the devices are not on the same LAN. The connection uses QUIC over UDP. LinkDisk tries a direct connection first, then a relay. The relay only forwards ciphertext and cannot read file contents. QUIC retransmits and keeps order on top of UDP, so file transfer stays reliable.
+Use this when the devices are not on the same network. LinkDisk tries a direct connection first, then a relay. The relay cannot read the files.
 
 **LAN invite**:
 
 ```text
-192.168.1.8:17420#token#fingerprint
+192.168.1.8:17420#...#...
 ```
 
-Use this on the same LAN. It is usually faster. A LAN connection uses TCP, then TLS. The last field is the sharing computer's certificate fingerprint. Copy the whole string.
+Use this on the same network. It is usually faster. Copy the whole string. The last part confirms you reached the computer that created the invite. An address and port alone will not connect.
 
 Suggested order:
 
@@ -173,7 +184,7 @@ Suggested order:
 
 ## Windows and Linux / macOS together
 
-The protocol does not depend on the operating system. These combinations all work:
+The two computers can run different systems. These combinations all work:
 
 - Windows shares, Linux or macOS mounts to a folder
 - Linux or macOS shares, Windows mounts as a drive letter
@@ -245,35 +256,25 @@ If the sharing side stops first, open files on the other computer will start fai
 
 ### How permissions work
 
-After sharing starts, a device without the invite cannot get in. The connection must present the token from the invite. A wrong token is rejected.
+After sharing starts, a device without the invite cannot get in.
 
-Anyone with the full invite can read and write that one shared folder: list, open, edit, create, rename, move items to trash, and restore or empty the trash. There are no accounts and no read-only mode. The same invite can be used by more than one person at the same time.
+Anyone with the full invite can read and write that one folder: open, edit, create, rename, delete, and restore or empty the trash. There are no accounts and no read-only mode. The same invite can be used by more than one person at the same time.
 
-Access stays inside the folder you chose. `..`, absolute paths, and symlinks that leave that folder are rejected. The trash directory `.linkdisk-trash` does not appear in ordinary listings and cannot be opened as a normal path.
+The other person can see only the folder you chose, not anything outside it. The trash does not appear in the ordinary file list.
 
-File operations run as the user currently logged in on the sharing computer. If the operating system denies that user access to a file, the remote side also fails. The remote side does not see the original Windows ACLs or Linux permission bits. When mounted on Linux / macOS, directories appear enterable and files appear readable and writable.
+Files are read and written with the permissions of the user logged in on the sharing computer. A file that computer cannot open also cannot be opened remotely.
 
-One share currently has one invite. There is no read-only mode. You can disconnect the current session, but anyone who still has the invite can connect again. To cut off access completely, stop sharing. A new share gets a new token and a new LAN certificate by default.
+You can disconnect the current visit, but anyone who still has the invite can connect again. To cut off access completely, stop sharing. After you start sharing again, send the new invite.
 
 ### Is transfer encrypted
 
-After sharing starts, file contents are encrypted between the two computers. LinkDisk first opens an encrypted channel, then sends the token and file data inside it.
+Files are encrypted while they travel between devices. An invite sent through chat or email is plain text, so send it only to people you trust.
 
-LAN connections use TLS. Each share creates a certificate used only for that session. The other computer checks the fingerprint in the invite and disconnects if it does not match.
+A same-network invite also checks that you reached the computer that created it. An incomplete copy, or a share that was started again, will not connect.
 
-Cross-network connections use encrypted QUIC. A public relay only forwards ciphertext and cannot read file contents. The relay may still see that a connection happened.
+When the devices are on different networks, the connection may pass through a relay. The relay cannot read the files, but it may see that a connection happened.
 
-Someone capturing packets on the path usually cannot see file contents or the token. An invite sent through chat or email is plain text, so send it only to people you trust.
-
-Files on disk stay as they are. LinkDisk encrypts the transfer. It does not add another password to files on the sharing computer.
-
-### TCP or UDP
-
-A LAN invite uses TCP. On the same network the computers can usually connect directly. TCP retransmits and keeps order, which suits stable file transfer on a LAN. The firewall needs to allow LinkDisk TCP ports.
-
-A cross-network invite uses QUIC over UDP. QUIC adds encryption, retransmission, and ordering on top of UDP, so file transfer stays reliable. UDP is often easier for a direct connection through a home router. Some company networks block UDP. In that case the connection may be slow or fail; try a LAN invite or another network.
-
-Raw UDP does not guarantee delivery. LinkDisk uses reliable QUIC across networks, and TCP on a LAN.
+Files on disk stay as they are. LinkDisk encrypts the transfer. It does not add another password to the shared folder.
 
 Do not post invite codes publicly. Stop sharing when finished. Share only folders you are willing to let the other person read and change. Do not share a whole disk, home directory, or system folder.
 
@@ -281,13 +282,11 @@ Do not post invite codes publicly. Stop sharing when finished. Share only folder
 
 - One shared folder at a time; the desktop app mounts one location at a time
 - No accounts. Access means “has the invite code”
-- Only one remote device can write a file at a time. If another device tries to edit it, the file is reported as in use. After the file is closed or the connection times out, another device can write
-- If the sharing computer changes a file while a remote device is writing it, later remote writes fail so the local edit is not overwritten
+- Only one device should edit a file at a time. If another device tries to change it, the file is reported as in use. Wait until the other device closes the file, then save
+- If the sharing computer changes a file while a remote device is writing it, later remote saves fail so the local edit is not overwritten
 - If a command-line upload or phone write-back finds that the original file has changed, the local content is saved as `name (conflict).ext`
-- Linux / macOS mounts forward POSIX range locks and `flock` to the sharing computer. These locks only coordinate programs that also take locks; they do not block unlocked reads or writes. On a Windows drive letter, `LockFile` currently stays local to that mount
 - Access stops if the sharing computer sleeps, goes offline, or quits LinkDisk
-- Cross-network use needs internet access and UDP. If a company network blocks UDP, the connection may be slow or fail
-- Files on disk stay as they are; the transfer is encrypted
+- Different networks need internet access. If an office network blocks the connection, it may be slow or fail
 - The desktop app cannot manage trash yet
 
 ## Troubleshooting
@@ -297,7 +296,7 @@ Do not post invite codes publicly. Stop sharing when finished. Share only folder
 - Confirm LinkDisk is still sharing and the computer is awake
 - Confirm the invite was copied in full
 - On a LAN, try the address the other computer can reach and check the firewall
-- Across networks, confirm both sides can reach the internet. If UDP is blocked, try the LAN invite or another network
+- On different networks, confirm both sides can reach the internet. If an office network blocks the connection, try the same-network invite or another network
 - Both sides need the same LinkDisk version
 
 **Windows cannot mount a drive letter**
@@ -314,19 +313,19 @@ Do not post invite codes publicly. Stop sharing when finished. Share only folder
 
 **Certificate fingerprint mismatch**
 
-The LAN invite was copied incompletely, or sharing was restarted and the certificate changed. Copy the latest invite.
+The same-network invite was copied incompletely, or sharing was started again. Copy the latest invite.
 
 **Invalid invite**
 
-The token is wrong, or sharing was stopped and started again. Ask for a new invite.
+The invite is wrong, or sharing was stopped and started again. Ask for a new invite.
 
 **The file is being edited on another device**
 
-Another device already has the file open for writing. Wait until that device closes it, then save again. If the other device disconnected, wait briefly for the write lease to expire and retry. A failed command-line upload or phone write-back may also save the local content as a `(conflict)` copy.
+Another device already has the file open and is changing it. Wait until that device closes it, then save again. If the other device disconnected, wait briefly and try again. A failed command-line upload or phone write-back may also save the local content as a `(conflict)` copy.
 
 **Mounted files open slowly**
 
-If a cross-network direct connection fails, traffic goes through a relay and large files are slower. Prefer a LAN invite when both devices are on the same network.
+When the devices are on different networks and a direct connection fails, files travel through a relay and large files are slower. Prefer the same-network invite when both devices are on the same network.
 
 **Antivirus or SmartScreen blocks the app**
 
