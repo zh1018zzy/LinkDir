@@ -101,6 +101,10 @@ if project.exists():
     dependencies:
       - sdk: FileProvider.framework
       - sdk: UniformTypeIdentifiers.framework
+      - sdk: SystemConfiguration.framework
+      - sdk: Network.framework
+      - sdk: Security.framework
+      - sdk: libresolv.tbd
       - framework: liblinkdisk_mobile.a
         embed: false
 """

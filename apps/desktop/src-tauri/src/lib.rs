@@ -9,9 +9,13 @@ use linkdisk_core::{generate_token, Invite, RemoteShare, ShareConfig, ShareRunti
 use linkdisk_mount::{mount_share, MountHandle};
 use linkdisk_proto::DEFAULT_PORT;
 use serde::Serialize;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use tauri::menu::{Menu, MenuItem};
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Manager, WindowEvent};
+use tauri::{AppHandle, Manager};
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+use tauri::WindowEvent;
 use tokio::sync::Mutex;
 
 /// 当前共享会话。停止时关闭局域网和跨网监听。
@@ -343,7 +347,15 @@ fn set_locale(
         let mut current = state.locale.lock().unwrap_or_else(|err| err.into_inner());
         *current = locale.clone();
     }
-    rebuild_tray(&app, &locale)
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        rebuild_tray(&app, &locale)?;
+    }
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        let _ = app;
+    }
+    Ok(())
 }
 
 async fn pick_share_port() -> Result<u16, String> {
@@ -516,6 +528,7 @@ fn open_in_file_manager(path: &str) -> std::io::Result<()> {
     Ok(())
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn show_main(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.show();
@@ -524,6 +537,7 @@ fn show_main(app: &AppHandle) {
     }
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn current_locale(app: &AppHandle) -> String {
     app.try_state::<AppState>()
         .and_then(|state| {
@@ -536,6 +550,7 @@ fn current_locale(app: &AppHandle) -> String {
         .unwrap_or_else(i18n::detect_locale)
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn tray_menu(app: &AppHandle, locale: &str) -> tauri::Result<Menu<tauri::Wry>> {
     let open = MenuItem::with_id(app, "open", i18n::t(locale, "tray.open"), true, None::<&str>)?;
     let stop_share_item = MenuItem::with_id(
@@ -556,6 +571,7 @@ fn tray_menu(app: &AppHandle, locale: &str) -> tauri::Result<Menu<tauri::Wry>> {
     Menu::with_items(app, &[&open, &stop_share_item, &unmount, &quit])
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn rebuild_tray(app: &AppHandle, locale: &str) -> Result<(), String> {
     let menu = tray_menu(app, locale).map_err(|err| err.to_string())?;
     if let Some(tray) = app.tray_by_id("main-tray") {
