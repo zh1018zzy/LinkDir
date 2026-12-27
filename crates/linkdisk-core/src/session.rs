@@ -55,16 +55,20 @@ fn raw_local_client_name() -> String {
     {
         std::env::var("COMPUTERNAME").unwrap_or_else(|_| "windows".into())
     }
-    #[cfg(unix)]
+    #[cfg(target_os = "android")]
     {
-        let mut buf = [0u8; 256];
-        let rc = unsafe { libc::gethostname(buf.as_mut_ptr() as *mut libc::c_char, buf.len()) };
-        if rc == 0 {
-            let end = buf.iter().position(|byte| *byte == 0).unwrap_or(buf.len());
-            let name = String::from_utf8_lossy(&buf[..end]).trim().to_string();
-            if !name.is_empty() {
-                return name;
-            }
+        let host = unix_hostname();
+        if host.is_empty() || host.eq_ignore_ascii_case("localhost") {
+            "Android".into()
+        } else {
+            host
+        }
+    }
+    #[cfg(all(unix, not(target_os = "android")))]
+    {
+        let host = unix_hostname();
+        if !host.is_empty() {
+            return host;
         }
         std::env::var("HOSTNAME").unwrap_or_else(|_| "unix".into())
     }
@@ -72,6 +76,20 @@ fn raw_local_client_name() -> String {
     {
         "unknown".into()
     }
+}
+
+#[cfg(unix)]
+fn unix_hostname() -> String {
+    let mut buf = [0u8; 256];
+    let rc = unsafe { libc::gethostname(buf.as_mut_ptr() as *mut libc::c_char, buf.len()) };
+    if rc == 0 {
+        let end = buf.iter().position(|byte| *byte == 0).unwrap_or(buf.len());
+        let name = String::from_utf8_lossy(&buf[..end]).trim().to_string();
+        if !name.is_empty() {
+            return name;
+        }
+    }
+    std::env::var("HOSTNAME").unwrap_or_default()
 }
 
 /// 去掉控制字符并截到上限，避免长主机名导致握手失败。

@@ -46,6 +46,7 @@ interface AppStatus {
   usesDriveLetters: boolean;
   defaultMountpoint: string;
   mobile: boolean;
+  android: boolean;
   clientActive: boolean;
   clientShareName: string | null;
 }
@@ -73,6 +74,7 @@ const state = {
   remotePath: "",
   entries: [] as RemoteEntry[],
   previewConnected: false,
+  previewSharing: false,
   openedRemote: false,
   view: readSavedView(),
   message: { kind: "none" } as MessageState,
@@ -102,6 +104,10 @@ function previewMobile(): boolean {
   return new URLSearchParams(location.search).has("mobile");
 }
 
+function previewAndroid(): boolean {
+  return new URLSearchParams(location.search).has("android");
+}
+
 function setMessage(key: string, vars?: Record<string, string | number>, error = false) {
   state.message = { kind: "text", key, vars, error };
 }
@@ -121,12 +127,24 @@ function currentMessage(): { text: string; error: boolean } {
 }
 
 async function refresh(): Promise<AppStatus> {
-  return invoke<AppStatus>("get_status");
+  try {
+    return await invoke<AppStatus>("get_status");
+  } catch (error) {
+    if (previewMobile() || previewAndroid()) return previewStatus();
+    throw error;
+  }
 }
 
 function previewStatus(): AppStatus {
   return {
-    share: { active: false, path: null, invites: [], sessions: [] },
+    share: state.previewSharing
+      ? {
+          active: true,
+          path: state.folder || "/storage/emulated/0/Download",
+          invites: ["iroh:preview-invite", "192.168.1.8:17420#preview#fingerprint"],
+          sessions: [],
+        }
+      : { active: false, path: null, invites: [], sessions: [] },
     mount: { active: false, mountpoint: null, shareName: null },
     drives: [],
     mountReady: false,
@@ -134,6 +152,7 @@ function previewStatus(): AppStatus {
     usesDriveLetters: false,
     defaultMountpoint: "",
     mobile: true,
+    android: previewAndroid(),
     clientActive: state.previewConnected,
     clientShareName: state.previewConnected ? "预览共享" : null,
   };
@@ -143,7 +162,7 @@ async function currentStatus(): Promise<AppStatus> {
   try {
     return await refresh();
   } catch (error) {
-    if (previewMobile()) return previewStatus();
+    if (previewMobile() || previewAndroid()) return previewStatus();
     throw error;
   }
 }
@@ -326,6 +345,10 @@ async function syncBackendLocale() {
 function render(status: AppStatus) {
   const root = document.querySelector<HTMLDivElement>("#app");
   if (!root) return;
+  if (status.android || previewAndroid()) {
+    renderAndroid(status);
+    return;
+  }
   if (status.mobile || previewMobile()) {
     renderMobile(status);
     return;
@@ -439,6 +462,118 @@ function render(status: AppStatus) {
   ensurePolling(status);
 }
 
+function renderShareCard(status: AppStatus, shareInvites: string): string {
+  return `<article class="card">
+          <h2>${t("share.title")}</h2>
+          ${status.share.active ? "" : `<p class="hint">${status.android ? t("android.shareHint") : t("share.hint")}</p>`}
+          <input id="share-path" placeholder="${t("share.pathPlaceholder")}" value="${escapeHtml(state.folder || status.share.path || "")}" ${status.share.active ? "disabled" : ""} />
+          <div class="row">
+            ${
+              status.share.active
+                ? `<button class="danger" id="stop-share">${t("share.stop")}</button>`
+                : `<button class="secondary" id="pick-folder">${t("share.pickFolder")}</button>
+                   <button id="start-share">${t("share.start")}</button>`
+            }
+          </div>
+          ${status.share.active ? `<div class="invite-list">${shareInvites}</div>` : ""}
+          ${status.share.active ? renderSessions(status.share.sessions) : ""}
+        </article>`;
+}
+
+function renderAndroidConnect(status: AppStatus): string {
+  const rows = state.entries
+    .map(
+      (entry) => `
+        <div class="file-row">
+          <button class="file-open" data-path="${escapeHtml(entry.path)}" data-dir="${entry.isDir}">
+            <strong>${entry.isDir ? "📁" : "📄"} ${escapeHtml(entry.name)}</strong>
+            <span>${entry.isDir ? "" : entry.size}</span>
+          </button>
+          <div class="file-actions">
+            <button class="secondary" data-rename="${escapeHtml(entry.path)}" data-name="${escapeHtml(entry.name)}">${t("mobile.rename")}</button>
+            <button class="danger" data-delete="${escapeHtml(entry.path)}">${t("mobile.delete")}</button>
+          </div>
+        </div>`,
+    )
+    .join("");
+  return `<article class="card">
+        <h2>${t("mobile.title")}</h2>
+        <input id="invite-input" placeholder="${t("mount.invitePlaceholder")}" value="${escapeHtml(state.invite)}" ${
+          status.clientActive ? "disabled" : ""
+        } />
+        <div class="row">
+          ${
+            status.clientActive
+              ? `<button class="danger" id="disconnect-client">${t("mobile.disconnect")}</button>`
+              : `<button id="connect-client">${t("mobile.connect")}</button>`
+          }
+        </div>
+        ${status.clientActive ? `<p class="hint">${t("mobile.filesHint")}</p>` : ""}
+        ${
+          status.clientActive
+            ? `<div class="row">
+                ${state.remotePath ? `<button class="secondary" id="remote-up">${t("mobile.up")}</button>` : ""}
+                <button class="secondary" id="remote-mkdir">${t("mobile.mkdir")}</button>
+                <button id="remote-upload">${t("mobile.upload")}</button>
+                ${state.openedRemote ? `<button class="secondary" id="remote-sync">${t("mobile.sync")}</button>` : ""}
+              </div>
+              <input id="upload-input" type="file" hidden />
+              <div class="file-list">${rows || `<p class="hint">${t("mobile.empty")}</p>`}</div>`
+            : ""
+        }
+      </article>`;
+}
+
+function renderAndroid(status: AppStatus) {
+  const root = document.querySelector<HTMLDivElement>("#app");
+  if (!root) return;
+  const [primaryInvite, ...otherInvites] = status.share.invites;
+  const shareInvites = primaryInvite
+    ? `${renderInvite(primaryInvite)}${
+        otherInvites.length
+          ? `<details class="more-invites"><summary>${t("share.moreInvites", {
+              count: otherInvites.length,
+            })}</summary>${otherInvites.map(renderInvite).join("")}</details>`
+          : ""
+      }`
+    : "";
+  const message = currentMessage();
+  const locale = getLocale();
+  root.innerHTML = `
+    <div class="app">
+      <header class="hero">
+        <div class="brand">
+          <img class="brand-mark" src="/logo.svg" alt="" width="44" height="44" />
+          <div>
+            <h1>${t("app.name")}</h1>
+            <p>${t("app.tagline")}</p>
+          </div>
+        </div>
+        <div class="hero-side">
+          <label class="lang-switch">
+            <select id="locale-select" aria-label="${t("lang.label")}">
+              <option value="zh-CN" ${locale === "zh-CN" ? "selected" : ""}>${t("lang.zh")}</option>
+              <option value="en" ${locale === "en" ? "selected" : ""}>${t("lang.en")}</option>
+            </select>
+          </label>
+          <div class="badges">${renderStatusBadges(status)}</div>
+        </div>
+      </header>
+      ${renderTabs()}
+      <section class="panel">
+        ${state.view === "share" ? renderShareCard(status, shareInvites) : renderAndroidConnect(status)}
+      </section>
+      <footer class="footer">
+        <span>${t("android.footer")}</span>
+        <span class="${message.error ? "error" : "ok"}">${message.text}</span>
+      </footer>
+    </div>
+  `;
+  bind(status);
+  bindMobile();
+  ensurePolling(status);
+}
+
 function renderMobile(status: AppStatus) {
   const root = document.querySelector<HTMLDivElement>("#app");
   if (!root) return;
@@ -536,7 +671,7 @@ function bindMobile() {
       const invite = (inviteInput?.value || state.invite).trim();
       state.invite = invite;
       if (!invite) throw new Error("need_invite");
-      if (previewMobile() && !(window as Window & { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__) {
+      if (isPreviewOnly()) {
         state.previewConnected = true;
         state.remotePath = "";
         state.openedRemote = false;
@@ -561,7 +696,7 @@ function bindMobile() {
   });
   document.querySelector("#disconnect-client")?.addEventListener("click", async () => {
     try {
-      if (!(previewMobile() && !(window as Window & { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__)) {
+      if (!isPreviewOnly()) {
         await invoke("disconnect_client");
       }
       state.previewConnected = false;
@@ -704,7 +839,10 @@ function bindMobile() {
 }
 
 function isPreviewOnly(): boolean {
-  return previewMobile() && !(window as Window & { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
+  return (
+    (previewMobile() || previewAndroid()) &&
+    !(window as Window & { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__
+  );
 }
 
 function joinRemote(dir: string, name: string): string {
@@ -733,7 +871,7 @@ async function syncOpenedFiles(forceMessage: boolean) {
 async function openRemote(path: string) {
   try {
     state.remotePath = path;
-    if (previewMobile() && !(window as Window & { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__) {
+    if (isPreviewOnly()) {
       state.entries = path
         ? [{ name: "note.txt", path: `${path}/note.txt`, isDir: false, size: 4 }]
         : [
@@ -782,7 +920,11 @@ function bind(status: AppStatus) {
 
   document.querySelector("#pick-folder")?.addEventListener("click", async () => {
     try {
-      const selected = await open({ directory: true, multiple: false, title: t("dialog.pickShare") });
+      const selected = isPreviewOnly()
+        ? "/storage/emulated/0/Download"
+        : status.android
+          ? await invoke<string | null>("pick_share_folder")
+          : await open({ directory: true, multiple: false, title: t("dialog.pickShare") });
       if (typeof selected === "string") {
         state.folder = selected;
         render(await refresh());
@@ -798,7 +940,11 @@ function bind(status: AppStatus) {
       const folder = (sharePath?.value || state.folder).trim();
       if (!folder) throw new Error(t("msg.needShareFolder"));
       state.folder = folder;
-      await invoke("start_share", { path: folder });
+      if (isPreviewOnly()) {
+        state.previewSharing = true;
+      } else {
+        await invoke("start_share", { path: folder });
+      }
       setMessage("msg.shareStarted");
     } catch (error) {
       if (error instanceof Error && error.message === t("msg.needShareFolder")) {
@@ -819,7 +965,11 @@ function bind(status: AppStatus) {
         );
         if (!confirmed) return;
       }
-      await invoke("stop_share");
+      if (isPreviewOnly()) {
+        state.previewSharing = false;
+      } else {
+        await invoke("stop_share");
+      }
       setMessage("msg.shareStopped");
     } catch (error) {
       setBackendError(error);
@@ -939,7 +1089,7 @@ async function boot() {
     }
     render(status);
   } catch (error) {
-    if (previewMobile()) {
+    if (previewMobile() || previewAndroid()) {
       render(previewStatus());
       return;
     }

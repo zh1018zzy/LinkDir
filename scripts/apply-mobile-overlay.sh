@@ -22,6 +22,26 @@ if [[ -d "$ANDROID/app/src/main" ]]; then
 import pathlib, sys
 path = pathlib.Path(sys.argv[1])
 text = path.read_text(encoding="utf-8")
+permissions = [
+    "android.permission.INTERNET",
+    "android.permission.ACCESS_NETWORK_STATE",
+    "android.permission.ACCESS_WIFI_STATE",
+    "android.permission.FOREGROUND_SERVICE",
+    "android.permission.FOREGROUND_SERVICE_DATA_SYNC",
+    "android.permission.POST_NOTIFICATIONS",
+    "android.permission.MANAGE_EXTERNAL_STORAGE",
+    "android.permission.READ_EXTERNAL_STORAGE",
+    "android.permission.WRITE_EXTERNAL_STORAGE",
+    "android.permission.WAKE_LOCK",
+]
+for permission in permissions:
+    needle = f'android:name="{permission}"'
+    if needle not in text:
+        text = text.replace(
+            "<application",
+            f'    <uses-permission android:name="{permission}" />\n    <application',
+            1,
+        )
 if "LinkDiskDocumentsProvider" not in text:
     provider = """
         <provider
@@ -36,8 +56,27 @@ if "LinkDiskDocumentsProvider" not in text:
         </provider>
 """
     text = text.replace("</application>", provider + "\n    </application>", 1)
+if "LinkDiskShareService" not in text:
+    service = """
+        <service
+            android:name=".LinkDiskShareService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync"
+            android:stopWithTask="false" />
+        <activity
+            android:name=".LinkDiskFolderPickerActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <activity
+            android:name=".LinkDiskPermissionActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+"""
+    text = text.replace("</application>", service + "\n    </application>", 1)
 if 'android:name=".LinkDiskApp"' not in text:
     text = text.replace("<application", '<application\n        android:name=".LinkDiskApp"', 1)
+if "android:requestLegacyExternalStorage" not in text:
+    text = text.replace("<application", '<application\n        android:requestLegacyExternalStorage="true"', 1)
 path.write_text(text, encoding="utf-8")
 PY
   echo "applied Android DocumentsProvider"

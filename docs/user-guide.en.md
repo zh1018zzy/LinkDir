@@ -1,6 +1,6 @@
 # LinkDisk User Guide
 
-LinkDisk shares a folder from one computer and mounts it on another as a drive letter or a local folder. Files stay on the sharing computer and are read on demand. They are not copied over first.
+LinkDisk shares a folder from one device. Another computer can mount it as a drive letter or a local folder, and a phone can open it in the app. Files stay on the sharing device and are read on demand. They are not copied over first.
 
 This guide is for everyday use. To build from source, see [README](../README.md).
 
@@ -27,6 +27,7 @@ Install LinkDisk on both devices. Sharing alone does not need a mount driver. Mo
 | Windows | Yes | Mount as a drive letter, such as `M:` | Mounting needs [WinFsp](https://winfsp.dev/). The official installer tries to install it |
 | Linux | Yes | Mount to a folder | Mounting needs FUSE, usually the `fuse3` package |
 | macOS | Yes | Mount to a folder | Mounting needs [macFUSE](https://macfuse.github.io/) |
+| Android | Yes | Browse in the app; no drive letter | Sharing needs all-files access and the sharing notification |
 
 Also note:
 
@@ -96,14 +97,28 @@ Use the language menu in the top-right corner to switch between 中文 and Engli
 
 ## Phone
 
-A phone opens a folder that is already shared from a computer. The files stay on that computer.
+Android can share a folder on the phone and open a folder shared by someone else. iPhone can only open a folder shared by someone else. The files stay on the sharing device.
 
-1. Start sharing on the computer and copy the invite
-2. Open LinkDisk on the phone, paste the invite, and tap **Connect**
-3. Open folders and files from the list
-4. You can also find LinkDisk in the system Files app
+### Share from Android
 
-Keep the computer awake and keep LinkDisk sharing. Tap **Disconnect** on the phone when you are done.
+1. Open LinkDisk and tap **Share**
+2. Allow all-files access when asked
+3. Choose the folder and tap **Start sharing**
+4. Copy the invite and send it
+
+While sharing, the notification shade shows that LinkDisk is sharing. Do not force-stop the app, or the other side will disconnect. Tap **Stop sharing** when you are done.
+
+Share an ordinary folder on internal storage. Do not share the whole phone storage.
+
+### Open a shared folder
+
+1. The other side starts sharing and copies the invite
+2. Open LinkDisk on the phone. On Android, tap **Connect**. On iPhone, the open page is already shown
+3. Paste the invite and tap **Connect**
+4. Open folders and files from the list
+5. You can also find LinkDisk in the system Files app
+
+Keep the sharing device awake and keep LinkDisk sharing. Tap **Disconnect** on the phone when you are done.
 
 ## Command line: two computers
 

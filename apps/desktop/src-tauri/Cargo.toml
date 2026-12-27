@@ -18,6 +18,10 @@ cc = "1"
 [target.'cfg(windows)'.build-dependencies]
 winfsp = "0.13"
 
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.21"
+ndk-context = "0.1"
+
 [dependencies]
 linkdisk-core = { path = "../../../crates/linkdisk-core" }
 linkdisk-mobile.workspace = true

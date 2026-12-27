@@ -3034,10 +3034,12 @@ name = "linkdisk-desktop"
 version = "0.1.2"
 dependencies = [
  "cc",
+ "jni 0.21.1",
  "linkdisk-core",
  "linkdisk-mobile",
  "linkdisk-mount",
  "linkdisk-proto",
+ "ndk-context",
  "serde",
  "serde_json",
  "tauri",

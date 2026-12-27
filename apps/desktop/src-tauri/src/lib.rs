@@ -1,6 +1,8 @@
 //! LinkDisk 桌面端：共享、挂载、托盘常驻。
 
 mod i18n;
+#[cfg(target_os = "android")]
+mod android;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -73,6 +75,7 @@ struct AppStatus {
     uses_drive_letters: bool,
     default_mountpoint: String,
     mobile: bool,
+    android: bool,
     client_active: bool,
     client_share_name: Option<String>,
 }
@@ -117,6 +120,7 @@ async fn get_status(state: tauri::State<'_, AppState>) -> Result<AppStatus, Stri
         uses_drive_letters: cfg!(windows),
         default_mountpoint: default_mountpoint(),
         mobile: is_mobile(),
+        android: cfg!(target_os = "android"),
         client_active: linkdisk_mobile::status().active,
         client_share_name: {
             let name = linkdisk_mobile::status().share_name;
@@ -136,6 +140,8 @@ async fn start_share(path: String, state: tauri::State<'_, AppState>) -> Result<
     if !folder.is_dir() {
         return Err("folder_missing".into());
     }
+    #[cfg(target_os = "android")]
+    android::ensure_share_ready(&path)?;
 
     let token = generate_token();
     let port = pick_share_port().await?;
@@ -152,6 +158,14 @@ async fn start_share(path: String, state: tauri::State<'_, AppState>) -> Result<
         runtime,
     });
     drop(inner);
+    #[cfg(target_os = "android")]
+    if let Err(err) = android::start_share_service() {
+        let mut inner = state.inner.lock().await;
+        if let Some(session) = inner.share.take() {
+            session.runtime.stop().await;
+        }
+        return Err(err);
+    }
     get_status(state).await
 }
 
@@ -163,6 +177,8 @@ async fn stop_share(state: tauri::State<'_, AppState>) -> Result<AppStatus, Stri
     if let Some(session) = session {
         session.runtime.stop().await;
     }
+    #[cfg(target_os = "android")]
+    android::stop_share_service();
     get_status(state).await
 }
 
@@ -414,6 +430,20 @@ impl From<linkdisk_mobile::ClientStatus> for ClientView {
 
 fn is_mobile() -> bool {
     cfg!(any(target_os = "android", target_os = "ios"))
+}
+
+#[tauri::command]
+async fn pick_share_folder() -> Result<Option<String>, String> {
+    #[cfg(target_os = "android")]
+    {
+        tokio::task::spawn_blocking(android::pick_folder)
+            .await
+            .map_err(|err| err.to_string())?
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        Err("android_only".into())
+    }
 }
 
 #[cfg(target_os = "ios")]
@@ -773,6 +803,7 @@ pub fn run() {
             get_status,
             start_share,
             stop_share,
+            pick_share_folder,
             kick_session,
             mount_invite,
             unmount_drive,
@@ -838,6 +869,8 @@ pub fn run() {
                         if let Some(session) = inner.share.take() {
                             session.runtime.stop().await;
                         }
+                        #[cfg(target_os = "android")]
+                        android::stop_share_service();
                         if let Some(session) = inner.mount.take() {
                             session.handle.unmount();
                         }
