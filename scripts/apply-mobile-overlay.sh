@@ -90,6 +90,7 @@ if project.exists():
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.linkdisk.desktop.fileprovider
         PRODUCT_NAME: LinkDiskFileProvider
+        IPHONEOS_DEPLOYMENT_TARGET: "16.0"
         INFOPLIST_FILE: LinkDiskFileProvider/Info.plist
         CODE_SIGN_ENTITLEMENTS: LinkDiskFileProvider/LinkDiskFileProvider.entitlements
         LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks"
@@ -111,6 +112,12 @@ if project.exists():
         if index != -1 and "target: LinkDiskFileProvider" not in text:
             insert_at = index + len(needle)
             text = text[:insert_at] + "      - target: LinkDiskFileProvider\n        embed: true\n" + text[insert_at:]
+        text = __import__("re").sub(
+            r"(deploymentTarget:\s*\n\s*iOS:\s*)[0-9.]+",
+            r"\g<1>16.0",
+            text,
+            count=1,
+        )
         project.write_text(text, encoding="utf-8")
 PY
   MOBILE_LIB="$ROOT/target/aarch64-apple-ios/release/liblinkdisk_mobile.a"

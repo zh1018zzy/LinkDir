@@ -2,6 +2,7 @@ import FileProvider
 import Foundation
 import UniformTypeIdentifiers
 
+@available(iOS 16.0, *)
 final class LinkDiskFileProvider: NSObject, NSFileProviderReplicatedExtension {
     private let domain: NSFileProviderDomain
     private let manager: NSFileProviderManager
@@ -11,7 +12,7 @@ final class LinkDiskFileProvider: NSObject, NSFileProviderReplicatedExtension {
         self.manager = NSFileProviderManager(for: domain)!
         super.init()
         if let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "group.app.linkdisk.desktop") {
-            container.path.withCString { linkdisk_set_storage_dir($0) }
+            _ = container.path.withCString { linkdisk_set_storage_dir($0) }
             _ = linkdisk_restore()
         }
     }
@@ -89,6 +90,7 @@ final class LinkDiskFileProvider: NSObject, NSFileProviderReplicatedExtension {
     }
 }
 
+@available(iOS 16.0, *)
 final class LinkDiskEnumerator: NSObject, NSFileProviderEnumerator {
     let container: NSFileProviderItemIdentifier
 
@@ -126,7 +128,7 @@ struct LinkDiskListed: Decodable {
     let isDir: Bool
 }
 
-struct LinkDiskItem: NSFileProviderItem {
+final class LinkDiskItem: NSObject, NSFileProviderItem {
     let itemIdentifier: NSFileProviderItemIdentifier
     let filename: String
     let isDirectory: Bool
@@ -135,6 +137,7 @@ struct LinkDiskItem: NSFileProviderItem {
         self.itemIdentifier = identifier
         self.filename = filename
         self.isDirectory = isDirectory
+        super.init()
     }
 
     var parentItemIdentifier: NSFileProviderItemIdentifier {
