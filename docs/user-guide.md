@@ -47,7 +47,7 @@
 | macOS Apple Silicon | `LinkDisk_<版本>_aarch64.dmg` | `linkdisk-macos-aarch64` |
 | macOS Intel | `LinkDisk_<版本>_x64.dmg` | `linkdisk-macos-x86_64` |
 
-`<版本>` 是发布号，例如 `0.1.1`。同一发布页上还有 Android 的 `LinkDisk_<版本>_android.apk`，以及未签名的 iOS 包 `LinkDisk.ipa`。普通 iPhone 安装 iOS 包需要 Apple 开发者签名。
+`<版本>` 是发布号，例如 `0.1.2`。同一发布页上还有 Android 的 `LinkDisk_<版本>_android.apk`，以及未签名的 iOS 包 `LinkDisk.ipa`。普通 iPhone 安装 iOS 包需要 Apple 开发者签名。
 
 - Windows：运行桌面安装包。若本机还没有 WinFsp，安装过程会尝试静默安装。命令行程序下载后可以直接运行，也可以改名为 `linkdisk.exe` 再放到 PATH 里
 - Linux：可安装 `.deb`，或给 AppImage / 命令行程序执行权限后直接运行。挂载前先安装 FUSE，例如 Debian / Ubuntu：
