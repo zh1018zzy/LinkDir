@@ -73,6 +73,38 @@ impl VersionTable {
         Ok(entry.generation)
     }
 
+    /// 用列目录已经读到的大小和修改时间更新版本，整批只在有变化时写一次磁盘。
+    pub fn observe_stamps(&self, stamps: &[(String, u64, u64)]) -> Vec<u64> {
+        let mut generations = Vec::with_capacity(stamps.len());
+        let mut changed = false;
+        let mut inner = self.lock();
+        for (path, size, modified_unix_ms) in stamps {
+            if path.is_empty() {
+                generations.push(0);
+                continue;
+            }
+            let entry = inner.entry(path.clone()).or_insert(FileVersion {
+                generation: 1,
+                size: *size,
+                modified_unix_ms: *modified_unix_ms,
+                baseline_size: *size,
+                baseline_modified_unix_ms: *modified_unix_ms,
+            });
+            if entry.size != *size || entry.modified_unix_ms != *modified_unix_ms {
+                entry.generation = entry.generation.saturating_add(1);
+                entry.size = *size;
+                entry.modified_unix_ms = *modified_unix_ms;
+                changed = true;
+            }
+            generations.push(entry.generation);
+        }
+        drop(inner);
+        if changed {
+            self.persist();
+        }
+        generations
+    }
+
     /// 写租约开始时记下基线，之后用它判断共享端本机有没有改过文件。
     pub fn begin_write(&self, root: &Path, path: &str) -> Result<u64> {
         let generation = self.observe(root, path)?;
@@ -219,6 +251,29 @@ fn read_store(root: &Path) -> Result<HashMap<String, FileVersion>> {
 
 fn conflict_error() -> CoreError {
     CoreError::protocol(ErrorCode::Conflict, "文件已被其他设备或共享端本机修改")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn observe_stamps_keeps_generation_until_the_file_changes() {
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!("linkdisk-version-{stamp}"));
+        fs::create_dir_all(&root).unwrap();
+        let table = VersionTable::load(&root);
+        let first = table.observe_stamps(&[("note.txt".into(), 4, 10)]);
+        assert_eq!(first, vec![1]);
+        let same = table.observe_stamps(&[("note.txt".into(), 4, 10)]);
+        assert_eq!(same, vec![1]);
+        let changed = table.observe_stamps(&[("note.txt".into(), 8, 11)]);
+        assert_eq!(changed, vec![2]);
+        let _ = fs::remove_dir_all(root);
+    }
 }
 
 /// 生成不冲突的副本路径，例如 `note (conflict).txt`。

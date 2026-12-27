@@ -11,7 +11,8 @@ use crate::path::{is_hidden_name, resolve_in_root, to_rel_path, TRASH_DIR_NAME};
 
 /// 列出目录。空路径表示共享根目录。
 pub fn list_dir(root: &Path, rel: &str) -> Result<Vec<DirEntry>> {
-    let dir = resolve_in_root(root, rel)?;
+    let rel = crate::path::normalize_rel_path(rel)?;
+    let dir = resolve_in_root(root, &rel)?;
     let meta = fs::metadata(&dir).map_err(map_io)?;
     if !meta.is_dir() {
         return Err(CoreError::protocol(
@@ -22,12 +23,25 @@ pub fn list_dir(root: &Path, rel: &str) -> Result<Vec<DirEntry>> {
 
     let mut entries = Vec::new();
     for item in fs::read_dir(&dir).map_err(map_io)? {
-        let item = item.map_err(map_io)?;
+        let Ok(item) = item else {
+            continue;
+        };
         let name = item.file_name().to_string_lossy().to_string();
-        if is_hidden_name(&name) {
+        if name.is_empty()
+            || name == "."
+            || name == ".."
+            || name.contains('/')
+            || name.contains('\\')
+            || is_hidden_name(&name)
+        {
             continue;
         }
-        entries.push(entry_from_path(root, &item.path(), name)?);
+        // 列目录只看这一层，不再对每个文件做 realpath。Android 共享存储上
+        // 逐个 canonicalize 会把电脑端资源管理器拖到未响应。
+        let Ok(meta) = listed_metadata(&item) else {
+            continue;
+        };
+        entries.push(entry_from_listed(&rel, name, &meta));
     }
     entries.sort_by(|a, b| match (a.is_dir, b.is_dir) {
         (true, false) => std::cmp::Ordering::Less,
@@ -395,6 +409,42 @@ fn read_trash_meta(item_dir: &Path) -> Result<TrashMeta> {
         .map_err(|_| CoreError::protocol(ErrorCode::Io, "回收站记录损坏，无法还原"))
 }
 
+fn listed_metadata(item: &fs::DirEntry) -> std::io::Result<fs::Metadata> {
+    #[cfg(target_os = "android")]
+    {
+        // 不跟随符号链接，避免列目录时钻进另一个挂载点后卡住。
+        item.path()
+            .symlink_metadata()
+            .or_else(|_| item.metadata())
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        item.metadata().or_else(|_| item.path().symlink_metadata())
+    }
+}
+
+fn entry_from_listed(rel_dir: &str, name: String, meta: &fs::Metadata) -> DirEntry {
+    let path = if rel_dir.is_empty() {
+        name.clone()
+    } else {
+        format!("{rel_dir}/{name}")
+    };
+    let modified_unix_ms = meta
+        .modified()
+        .ok()
+        .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+        .map(|value| value.as_millis() as u64)
+        .unwrap_or(0);
+    DirEntry {
+        name,
+        path,
+        is_dir: meta.is_dir(),
+        size: if meta.is_dir() { 0 } else { meta.len() },
+        modified_unix_ms,
+        generation: 0,
+    }
+}
+
 fn entry_from_path(root: &Path, path: &Path, name: String) -> Result<DirEntry> {
     let meta = fs::metadata(path).map_err(map_io)?;
     let modified_unix_ms = meta
@@ -423,5 +473,35 @@ fn map_io(err: std::io::Error) -> CoreError {
             CoreError::protocol(ErrorCode::AlreadyExists, "路径已存在")
         }
         _ => CoreError::Io(err),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn list_dir_returns_relative_child_paths() {
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!("linkdisk-list-{stamp}"));
+        fs::create_dir_all(root.join("docs")).unwrap();
+        fs::write(root.join("docs").join("note.txt"), b"ok").unwrap();
+        fs::write(root.join("readme.txt"), b"hi").unwrap();
+
+        let root_entries = list_dir(&root, "").unwrap();
+        let names: Vec<_> = root_entries.iter().map(|item| item.path.as_str()).collect();
+        assert!(names.contains(&"docs"));
+        assert!(names.contains(&"readme.txt"));
+
+        let docs = list_dir(&root, "docs").unwrap();
+        assert_eq!(docs.len(), 1);
+        assert_eq!(docs[0].name, "note.txt");
+        assert_eq!(docs[0].path, "docs/note.txt");
+        assert_eq!(docs[0].size, 2);
+
+        let _ = fs::remove_dir_all(root);
     }
 }

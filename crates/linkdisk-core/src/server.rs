@@ -41,13 +41,7 @@ pub struct ShareConfig {
 
 impl ShareConfig {
     pub fn new(root: PathBuf, token: String, port: u16) -> Result<Self> {
-        let root = std::fs::canonicalize(&root).map_err(CoreError::Io)?;
-        if !root.is_dir() {
-            return Err(CoreError::protocol(
-                ErrorCode::NotADirectory,
-                "共享路径必须是目录",
-            ));
-        }
+        let root = crate::path::share_root(&root)?;
         let share_name = root
             .file_name()
             .map(|value| value.to_string_lossy().to_string())
@@ -349,7 +343,22 @@ where
 
     match result {
         Ok((body, payload)) => {
-            write_frame(stream, &Envelope { id, body }, &payload).await?;
+            if let Err(err) = write_frame(stream, &Envelope { id, body }, &payload).await {
+                // 目录项过多时 JSON 会超限。先回错误，避免客户端一直等这一帧。
+                let message = match err {
+                    linkdisk_proto::ProtoError::JsonTooLarge(_) => "目录内容过多，无法一次列出",
+                    _ => "响应发送失败",
+                };
+                reply_err(stream, id, ErrorCode::Io, message).await?;
+                if matches!(
+                    err,
+                    linkdisk_proto::ProtoError::JsonTooLarge(_)
+                        | linkdisk_proto::ProtoError::PayloadTooLarge(_)
+                ) {
+                    return Ok(());
+                }
+                return Err(err.into());
+            }
         }
         Err(err) => {
             reply_err(stream, id, err.code(), &err.to_string()).await?;
@@ -372,9 +381,17 @@ fn handle_fs(
         Message::List { path } => {
             let path = normalize_rel_path(&path)?;
             let mut entries = fsops::list_dir(root, &path)?;
+            let stamps: Vec<(String, u64, u64)> = entries
+                .iter()
+                .filter(|entry| !entry.is_dir)
+                .map(|entry| (entry.path.clone(), entry.size, entry.modified_unix_ms))
+                .collect();
+            let generations = versions.observe_stamps(&stamps);
+            let mut index = 0;
             for entry in &mut entries {
                 if !entry.is_dir {
-                    entry.generation = versions.observe(root, &entry.path)?;
+                    entry.generation = generations[index];
+                    index += 1;
                 }
             }
             Ok((Message::ListOk { entries }, Vec::new()))
