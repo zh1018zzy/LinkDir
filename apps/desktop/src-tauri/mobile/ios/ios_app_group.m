@@ -1,4 +1,5 @@
 #import <Foundation/Foundation.h>
+#import <FileProvider/FileProvider.h>
 #include <limits.h>
 #include <string.h>
 
@@ -19,5 +20,19 @@ const char *linkdisk_ios_app_group_path(void) {
         strncpy(cached_group_path, path, sizeof(cached_group_path) - 1);
         cached_group_path[sizeof(cached_group_path) - 1] = '\0';
         return cached_group_path;
+    }
+}
+
+void linkdisk_ios_register_file_provider(void) {
+    @autoreleasepool {
+        if (@available(iOS 16.0, *)) {
+            NSString *language = NSLocale.preferredLanguages.firstObject ?: @"";
+            NSString *title = [language hasPrefix:@"zh"] ? @"连盘" : @"LinkDisk";
+            NSFileProviderDomain *domain =
+                [[NSFileProviderDomain alloc] initWithIdentifier:@"linkdisk" displayName:title];
+            [NSFileProviderManager addDomain:domain completionHandler:^(NSError *error) {
+                (void)error;
+            }];
+        }
     }
 }

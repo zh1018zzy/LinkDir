@@ -302,15 +302,89 @@ async fn list_remote(path: String) -> Result<Vec<RemoteEntry>, String> {
 }
 
 #[tauri::command]
-async fn open_remote_file(path: String) -> Result<String, String> {
-    let local = cache_file_for(&path);
-    let remote = path.clone();
-    let local_for_task = local.clone();
-    tokio::task::spawn_blocking(move || linkdisk_mobile::read_to(&remote, &local_for_task))
+async fn open_remote_file(app: AppHandle, path: String) -> Result<String, String> {
+    let local = tokio::task::spawn_blocking(move || linkdisk_mobile::prepare_open(&path))
         .await
         .map_err(|err| format!("read_failed:{err}"))??;
-    open_in_file_manager(&local).map_err(|err| format!("open_path_failed:{local}: {err}"))?;
+    open_local_file(&app, &local)?;
     Ok(local)
+}
+
+#[tauri::command]
+async fn sync_opened_files() -> Result<linkdisk_mobile::SyncReport, String> {
+    tokio::task::spawn_blocking(linkdisk_mobile::sync_opened)
+        .await
+        .map_err(|err| format!("write_failed:{err}"))?
+        .map_err(|err| format!("write_failed:{err}"))
+}
+
+#[tauri::command]
+async fn upload_remote(local: String, dir: String) -> Result<String, String> {
+    tokio::task::spawn_blocking(move || linkdisk_mobile::upload_from(&local, &dir))
+        .await
+        .map_err(|err| format!("write_failed:{err}"))?
+        .map_err(|err| format!("write_failed:{err}"))
+}
+
+#[tauri::command]
+async fn upload_remote_bytes(dir: String, name: String, data: Vec<u8>) -> Result<String, String> {
+    tokio::task::spawn_blocking(move || {
+        let remote = linkdisk_mobile::join_remote(&dir, &name)?;
+        linkdisk_mobile::write_bytes(&remote, &data)?;
+        Ok(remote)
+    })
+    .await
+    .map_err(|err| format!("write_failed:{err}"))?
+    .map_err(|err: String| format!("write_failed:{err}"))
+}
+
+#[tauri::command]
+async fn mkdir_remote(dir: String, name: String) -> Result<String, String> {
+    tokio::task::spawn_blocking(move || {
+        let remote = linkdisk_mobile::join_remote(&dir, &name)?;
+        linkdisk_mobile::mkdir(&remote)?;
+        Ok(remote)
+    })
+    .await
+    .map_err(|err| format!("write_failed:{err}"))?
+    .map_err(|err: String| format!("write_failed:{err}"))
+}
+
+#[tauri::command]
+async fn delete_remote(path: String) -> Result<(), String> {
+    tokio::task::spawn_blocking(move || linkdisk_mobile::unlink(&path))
+        .await
+        .map_err(|err| format!("write_failed:{err}"))?
+        .map_err(|err| format!("write_failed:{err}"))
+}
+
+#[tauri::command]
+async fn rename_remote(from: String, name: String) -> Result<String, String> {
+    tokio::task::spawn_blocking(move || {
+        let parent = from.rsplit_once('/').map(|(dir, _)| dir).unwrap_or("");
+        let to = linkdisk_mobile::join_remote(parent, &name)?;
+        linkdisk_mobile::rename(&from, &to)?;
+        Ok(to)
+    })
+    .await
+    .map_err(|err| format!("write_failed:{err}"))?
+    .map_err(|err: String| format!("write_failed:{err}"))
+}
+
+fn open_local_file(app: &AppHandle, path: &str) -> Result<(), String> {
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        use tauri_plugin_opener::OpenerExt;
+        app.opener()
+            .open_path(path, None::<&str>)
+            .map_err(|err| format!("open_path_failed:{path}: {err}"))?;
+        Ok(())
+    }
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        let _ = app;
+        open_in_file_manager(path).map_err(|err| format!("open_path_failed:{path}: {err}"))
+    }
 }
 
 #[derive(Serialize)]
@@ -355,11 +429,12 @@ fn ios_app_group_dir() -> Option<PathBuf> {
     Some(PathBuf::from(path))
 }
 
-fn cache_file_for(remote: &str) -> String {
-    let name = remote.rsplit('/').next().filter(|name| !name.is_empty()).unwrap_or("file");
-    let dir = std::env::temp_dir().join("linkdisk");
-    let _ = std::fs::create_dir_all(&dir);
-    dir.join(name).display().to_string()
+#[cfg(target_os = "ios")]
+fn ios_register_file_provider() {
+    extern "C" {
+        fn linkdisk_ios_register_file_provider();
+    }
+    unsafe { linkdisk_ios_register_file_provider() }
 }
 
 #[tauri::command]
@@ -707,7 +782,13 @@ pub fn run() {
             connect_client,
             disconnect_client,
             list_remote,
-            open_remote_file
+            open_remote_file,
+            sync_opened_files,
+            upload_remote,
+            upload_remote_bytes,
+            mkdir_remote,
+            delete_remote,
+            rename_remote
         ])
         .setup(|app| {
             #[cfg(target_os = "android")]
@@ -723,6 +804,7 @@ pub fn run() {
                     linkdisk_mobile::set_storage_dir(&dir);
                     let _ = linkdisk_mobile::restore();
                 }
+                ios_register_file_provider();
             }
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
             if let Ok(dir) = app.path().app_data_dir() {

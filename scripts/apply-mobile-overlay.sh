@@ -144,6 +144,7 @@ if project.exists():
             block = "".join(existing)
             extra = ""
             for sdk in (
+                "FileProvider.framework",
                 "SystemConfiguration.framework",
                 "Network.framework",
                 "Security.framework",

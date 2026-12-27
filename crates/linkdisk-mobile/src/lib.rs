@@ -3,8 +3,9 @@
 use std::collections::HashMap;
 use std::ffi::{CStr, CString};
 use std::os::raw::{c_char, c_int};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex, OnceLock};
+use std::time::UNIX_EPOCH;
 
 use linkdisk_core::{ClientKind, Invite, RemoteShare};
 use linkdisk_proto::DirEntry;
@@ -20,6 +21,7 @@ static STATE: LazyLock<Mutex<State>> = LazyLock::new(|| {
         share_name: String::new(),
         last_error: String::new(),
         seen_generation: HashMap::new(),
+        opened: HashMap::new(),
     })
 });
 
@@ -30,6 +32,13 @@ struct State {
     share_name: String,
     last_error: String,
     seen_generation: HashMap<String, u64>,
+    opened: HashMap<String, OpenedCopy>,
+}
+
+struct OpenedCopy {
+    local: PathBuf,
+    size: u64,
+    modified_ms: u128,
 }
 
 #[derive(Serialize)]
@@ -40,6 +49,13 @@ struct ListedEntry {
     is_dir: bool,
     size: u64,
     modified_unix_ms: u64,
+    generation: u64,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SyncReport {
+    pub written: Vec<String>,
 }
 
 pub struct ClientStatus {
@@ -77,6 +93,7 @@ pub fn connect(raw: &str) -> Result<ClientStatus, String> {
     state.share_name = share_name.clone();
     state.last_error.clear();
     state.seen_generation.clear();
+    state.opened.clear();
     Ok(ClientStatus {
         active: true,
         share_name,
@@ -112,6 +129,7 @@ pub fn disconnect() {
     state.invite.clear();
     state.share_name.clear();
     state.seen_generation.clear();
+    state.opened.clear();
 }
 
 pub fn status() -> ClientStatus {
@@ -173,7 +191,43 @@ pub fn unlink(path: &str) -> Result<(), String> {
     let share = state.share.as_ref().ok_or("client_not_connected")?;
     runtime()
         .block_on(share.unlink(path))
-        .map_err(|err| err.to_string())
+        .map_err(|err| err.to_string())?;
+    drop(state);
+    STATE
+        .lock()
+        .expect("手机会话锁")
+        .opened
+        .remove(path);
+    Ok(())
+}
+
+pub fn rename(from: &str, to: &str) -> Result<(), String> {
+    let state = STATE.lock().expect("手机会话锁");
+    let share = state.share.as_ref().ok_or("client_not_connected")?;
+    runtime()
+        .block_on(share.rename(from, to, false))
+        .map_err(|err| err.to_string())?;
+    drop(state);
+    let mut state = STATE.lock().expect("手机会话锁");
+    if let Some(opened) = state.opened.remove(from) {
+        state.opened.insert(to.to_string(), opened);
+    }
+    if let Some(generation) = state.seen_generation.remove(from) {
+        state.seen_generation.insert(to.to_string(), generation);
+    }
+    Ok(())
+}
+
+pub fn join_remote(dir: &str, name: &str) -> Result<String, String> {
+    let name = name.trim();
+    if name.is_empty() || name == "." || name == ".." || name.contains('/') || name.contains('\\') {
+        return Err("invalid_name".into());
+    }
+    if dir.is_empty() {
+        Ok(name.to_string())
+    } else {
+        Ok(format!("{dir}/{name}"))
+    }
 }
 
 pub fn read_to(remote: &str, local: &str) -> Result<(), String> {
@@ -187,6 +241,57 @@ pub fn read_to(remote: &str, local: &str) -> Result<(), String> {
 pub fn write_from(local: &str, remote: &str) -> Result<(), String> {
     let bytes = std::fs::read(local).map_err(|err| err.to_string())?;
     write_all(remote, &bytes)
+}
+
+pub fn write_bytes(remote: &str, bytes: &[u8]) -> Result<(), String> {
+    write_all(remote, bytes)
+}
+
+pub fn upload_from(local: &str, dir: &str) -> Result<String, String> {
+    let name = Path::new(local)
+        .file_name()
+        .and_then(|value| value.to_str())
+        .ok_or_else(|| "invalid_name".to_string())?;
+    let remote = join_remote(dir, name)?;
+    write_from(local, &remote)?;
+    Ok(remote)
+}
+
+pub fn prepare_open(remote: &str) -> Result<String, String> {
+    let local = cache_path(remote)?;
+    let local_text = local.display().to_string();
+    read_to(remote, &local_text)?;
+    remember_open(remote, &local)?;
+    Ok(local_text)
+}
+
+pub fn sync_opened() -> Result<SyncReport, String> {
+    let pending: Vec<(String, PathBuf, u64, u128)> = {
+        let state = STATE.lock().expect("手机会话锁");
+        state
+            .opened
+            .iter()
+            .map(|(remote, opened)| {
+                (
+                    remote.clone(),
+                    opened.local.clone(),
+                    opened.size,
+                    opened.modified_ms,
+                )
+            })
+            .collect()
+    };
+    let mut written = Vec::new();
+    for (remote, local, size, modified_ms) in pending {
+        let (next_size, next_modified) = local_fingerprint(&local)?;
+        if next_size == size && next_modified == modified_ms {
+            continue;
+        }
+        write_from(&local.display().to_string(), &remote)?;
+        remember_open(&remote, &local)?;
+        written.push(remote);
+    }
+    Ok(SyncReport { written })
 }
 
 fn read_all(remote: &str) -> Result<Vec<u8>, String> {
@@ -259,9 +364,48 @@ fn list_json(path: &str) -> Result<String, String> {
             is_dir: entry.is_dir,
             size: entry.size,
             modified_unix_ms: entry.modified_unix_ms,
+            generation: entry.generation,
         })
         .collect();
     serde_json::to_string(&listed).map_err(|err| err.to_string())
+}
+
+fn cache_path(remote: &str) -> Result<PathBuf, String> {
+    let mut path = std::env::temp_dir().join("linkdisk-open");
+    for part in remote.split('/') {
+        if part.is_empty() || part == "." || part == ".." {
+            return Err("invalid_path".into());
+        }
+        path.push(part);
+    }
+    if path == std::env::temp_dir().join("linkdisk-open") {
+        return Err("invalid_path".into());
+    }
+    Ok(path)
+}
+
+fn local_fingerprint(path: &Path) -> Result<(u64, u128), String> {
+    let meta = std::fs::metadata(path).map_err(|err| err.to_string())?;
+    let modified_ms = meta
+        .modified()
+        .ok()
+        .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+        .map(|duration| duration.as_millis())
+        .unwrap_or(0);
+    Ok((meta.len(), modified_ms))
+}
+
+fn remember_open(remote: &str, local: &Path) -> Result<(), String> {
+    let (size, modified_ms) = local_fingerprint(local)?;
+    STATE.lock().expect("手机会话锁").opened.insert(
+        remote.to_string(),
+        OpenedCopy {
+            local: local.to_path_buf(),
+            size,
+            modified_ms,
+        },
+    );
+    Ok(())
 }
 
 fn set_error(message: String) {
@@ -336,6 +480,7 @@ pub unsafe extern "C" fn linkdisk_stat_json(path: *const c_char) -> *mut c_char 
                 is_dir: entry.is_dir,
                 size: entry.size,
                 modified_unix_ms: entry.modified_unix_ms,
+                generation: entry.generation,
             };
             match serde_json::to_string(&listed) {
                 Ok(json) => c_string(json),
@@ -366,6 +511,18 @@ pub unsafe extern "C" fn linkdisk_mkdir(path: *const c_char) -> c_int {
 #[no_mangle]
 pub unsafe extern "C" fn linkdisk_unlink(path: *const c_char) -> c_int {
     match c_str(path).and_then(unlink) {
+        Ok(()) => 0,
+        Err(err) => {
+            set_error(err);
+            1
+        }
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn linkdisk_rename(from: *const c_char, to: *const c_char) -> c_int {
+    let result = c_str(from).and_then(|from| c_str(to).map(|to| (from, to)));
+    match result.and_then(|(from, to)| rename(from, to)) {
         Ok(()) => 0,
         Err(err) => {
             set_error(err);
@@ -442,6 +599,7 @@ pub fn keep_android_jni() {
         android::Java_app_linkdisk_desktop_LinkDiskNative_writeFrom as *const (),
         android::Java_app_linkdisk_desktop_LinkDiskNative_mkdir as *const (),
         android::Java_app_linkdisk_desktop_LinkDiskNative_unlink as *const (),
+        android::Java_app_linkdisk_desktop_LinkDiskNative_rename as *const (),
     ];
     std::hint::black_box(markers);
 }
@@ -501,6 +659,7 @@ mod android {
                     is_dir: entry.is_dir,
                     size: entry.size,
                     modified_unix_ms: entry.modified_unix_ms,
+                    generation: entry.generation,
                 })
                 .collect();
             serde_json::to_string(&listed).map_err(|err| err.to_string())
@@ -579,6 +738,25 @@ mod android {
             return 1;
         };
         match crate::unlink(&path) {
+            Ok(()) => 0,
+            Err(err) => {
+                crate::set_error(err);
+                1
+            }
+        }
+    }
+
+    #[no_mangle]
+    pub extern "system" fn Java_app_linkdisk_desktop_LinkDiskNative_rename(
+        mut env: JNIEnv,
+        _class: JClass,
+        from: JString,
+        to: JString,
+    ) -> jint {
+        let (Some(from), Some(to)) = (java_string(&mut env, from), java_string(&mut env, to)) else {
+            return 1;
+        };
+        match crate::rename(&from, &to) {
             Ok(()) => 0,
             Err(err) => {
                 crate::set_error(err);

@@ -73,6 +73,7 @@ const state = {
   remotePath: "",
   entries: [] as RemoteEntry[],
   previewConnected: false,
+  openedRemote: false,
   view: readSavedView(),
   message: { kind: "none" } as MessageState,
 };
@@ -446,10 +447,16 @@ function renderMobile(status: AppStatus) {
   const rows = state.entries
     .map(
       (entry) => `
-        <button class="file-row" data-path="${entry.path}" data-dir="${entry.isDir}">
-          <strong>${entry.isDir ? "📁" : "📄"} ${entry.name}</strong>
-          <span>${entry.isDir ? "" : entry.size}</span>
-        </button>`,
+        <div class="file-row">
+          <button class="file-open" data-path="${escapeHtml(entry.path)}" data-dir="${entry.isDir}">
+            <strong>${entry.isDir ? "📁" : "📄"} ${escapeHtml(entry.name)}</strong>
+            <span>${entry.isDir ? "" : entry.size}</span>
+          </button>
+          <div class="file-actions">
+            <button class="secondary" data-rename="${escapeHtml(entry.path)}" data-name="${escapeHtml(entry.name)}">${t("mobile.rename")}</button>
+            <button class="danger" data-delete="${escapeHtml(entry.path)}">${t("mobile.delete")}</button>
+          </div>
+        </div>`,
     )
     .join("");
   root.innerHTML = `
@@ -491,12 +498,14 @@ function renderMobile(status: AppStatus) {
         ${status.clientActive ? `<p class="hint">${t("mobile.filesHint")}</p>` : ""}
         ${
           status.clientActive
-            ? `<div class="row">${
-                state.remotePath
-                  ? `<button class="secondary" id="remote-up">${t("mobile.up")}</button>`
-                  : ""
-              }</div>
-               <div class="file-list">${rows || `<p class="hint">${t("mobile.empty")}</p>`}</div>`
+            ? `<div class="row">
+                ${state.remotePath ? `<button class="secondary" id="remote-up">${t("mobile.up")}</button>` : ""}
+                <button class="secondary" id="remote-mkdir">${t("mobile.mkdir")}</button>
+                <button id="remote-upload">${t("mobile.upload")}</button>
+                ${state.openedRemote ? `<button class="secondary" id="remote-sync">${t("mobile.sync")}</button>` : ""}
+              </div>
+              <input id="upload-input" type="file" hidden />
+              <div class="file-list">${rows || `<p class="hint">${t("mobile.empty")}</p>`}</div>`
             : ""
         }
       </article>
@@ -530,6 +539,7 @@ function bindMobile() {
       if (previewMobile() && !(window as Window & { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__) {
         state.previewConnected = true;
         state.remotePath = "";
+        state.openedRemote = false;
         state.entries = [
           { name: "docs", path: "docs", isDir: true, size: 0 },
           { name: "readme.txt", path: "readme.txt", isDir: false, size: 12 },
@@ -540,6 +550,7 @@ function bindMobile() {
           invite,
         });
         state.remotePath = "";
+        state.openedRemote = false;
         state.entries = await invoke<RemoteEntry[]>("list_remote", { path: "" });
         setMessage("mobile.connected", { name: connected.shareName });
       }
@@ -556,6 +567,7 @@ function bindMobile() {
       state.previewConnected = false;
       state.entries = [];
       state.remotePath = "";
+      state.openedRemote = false;
       setMessage("msg.unmounted");
     } catch (error) {
       setBackendError(error);
@@ -566,7 +578,68 @@ function bindMobile() {
     const parent = state.remotePath.split("/").slice(0, -1).join("/");
     await openRemote(parent);
   });
-  document.querySelectorAll<HTMLButtonElement>(".file-row").forEach((button) => {
+  document.querySelector("#remote-mkdir")?.addEventListener("click", async () => {
+    const name = window.prompt(t("mobile.mkdirPrompt"))?.trim();
+    if (!name) return;
+    try {
+      if (isPreviewOnly()) {
+        state.entries = [...state.entries, { name, path: joinRemote(state.remotePath, name), isDir: true, size: 0 }];
+      } else {
+        await invoke("mkdir_remote", { dir: state.remotePath, name });
+        await refreshRemote();
+      }
+      setMessage("mobile.created", { name });
+    } catch (error) {
+      setBackendError(error);
+    }
+    render(await currentStatus());
+  });
+  const uploadInput = document.querySelector<HTMLInputElement>("#upload-input");
+  document.querySelector("#remote-upload")?.addEventListener("click", async () => {
+    try {
+      if (isPreviewOnly()) {
+        uploadInput?.click();
+        return;
+      }
+      const selected = await open({ multiple: false, title: t("mobile.upload") });
+      if (typeof selected === "string") {
+        await invoke("upload_remote", { local: selected, dir: state.remotePath });
+        await refreshRemote();
+        setMessage("mobile.uploaded");
+        render(await currentStatus());
+        return;
+      }
+      if (selected === null) return;
+    } catch {
+      uploadInput?.click();
+    }
+  });
+  uploadInput?.addEventListener("change", async () => {
+    const file = uploadInput.files?.[0];
+    if (!file) return;
+    try {
+      if (isPreviewOnly()) {
+        state.entries = [
+          ...state.entries,
+          { name: file.name, path: joinRemote(state.remotePath, file.name), isDir: false, size: file.size },
+        ];
+      } else {
+        const data = Array.from(new Uint8Array(await file.arrayBuffer()));
+        await invoke("upload_remote_bytes", { dir: state.remotePath, name: file.name, data });
+        await refreshRemote();
+      }
+      setMessage("mobile.uploaded");
+    } catch (error) {
+      setBackendError(error);
+    }
+    uploadInput.value = "";
+    render(await currentStatus());
+  });
+  document.querySelector("#remote-sync")?.addEventListener("click", async () => {
+    await syncOpenedFiles(true);
+    render(await currentStatus());
+  });
+  document.querySelectorAll<HTMLButtonElement>(".file-open").forEach((button) => {
     button.addEventListener("click", async () => {
       const path = button.dataset.path || "";
       if (button.dataset.dir === "true") {
@@ -574,11 +647,13 @@ function bindMobile() {
         return;
       }
       try {
-        if (previewMobile() && !(window as Window & { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__) {
-          setMessage("msg.opened", { mountpoint: path });
+        if (isPreviewOnly()) {
+          state.openedRemote = true;
+          setMessage("mobile.openedWrite", { name: path });
         } else {
           await invoke("open_remote_file", { path });
-          setMessage("msg.opened", { mountpoint: path });
+          state.openedRemote = true;
+          setMessage("mobile.openedWrite", { name: path });
         }
       } catch (error) {
         setBackendError(error);
@@ -586,6 +661,73 @@ function bindMobile() {
       render(await currentStatus());
     });
   });
+  document.querySelectorAll<HTMLButtonElement>("[data-delete]").forEach((button) => {
+    button.addEventListener("click", async () => {
+      const path = button.dataset.delete || "";
+      if (!path || !window.confirm(t("mobile.deleteConfirm", { name: path }))) return;
+      try {
+        if (isPreviewOnly()) {
+          state.entries = state.entries.filter((entry) => entry.path !== path);
+        } else {
+          await invoke("delete_remote", { path });
+          await refreshRemote();
+        }
+        setMessage("mobile.deleted", { name: path });
+      } catch (error) {
+        setBackendError(error);
+      }
+      render(await currentStatus());
+    });
+  });
+  document.querySelectorAll<HTMLButtonElement>("[data-rename]").forEach((button) => {
+    button.addEventListener("click", async () => {
+      const path = button.dataset.rename || "";
+      const current = button.dataset.name || "";
+      const name = window.prompt(t("mobile.renamePrompt"), current)?.trim();
+      if (!path || !name || name === current) return;
+      try {
+        if (isPreviewOnly()) {
+          state.entries = state.entries.map((entry) =>
+            entry.path === path ? { ...entry, name, path: joinRemote(state.remotePath, name) } : entry,
+          );
+        } else {
+          await invoke("rename_remote", { from: path, name });
+          await refreshRemote();
+        }
+        setMessage("mobile.renamed", { name });
+      } catch (error) {
+        setBackendError(error);
+      }
+      render(await currentStatus());
+    });
+  });
+}
+
+function isPreviewOnly(): boolean {
+  return previewMobile() && !(window as Window & { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
+}
+
+function joinRemote(dir: string, name: string): string {
+  return dir ? `${dir}/${name}` : name;
+}
+
+async function refreshRemote() {
+  state.entries = await invoke<RemoteEntry[]>("list_remote", { path: state.remotePath });
+}
+
+async function syncOpenedFiles(forceMessage: boolean) {
+  if (isPreviewOnly() || !state.openedRemote) return;
+  try {
+    const report = await invoke<{ written: string[] }>("sync_opened_files");
+    if (report.written.length) {
+      await refreshRemote();
+      setMessage("mobile.saved", { count: report.written.length });
+    } else if (forceMessage) {
+      setMessage("mobile.savedNone");
+    }
+  } catch (error) {
+    setBackendError(error);
+  }
 }
 
 async function openRemote(path: string) {
@@ -783,6 +925,12 @@ async function boot() {
   setLocale(detectLocale());
   document.title = t("app.name");
   await syncBackendLocale();
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState !== "visible") return;
+    void syncOpenedFiles(false).then(async () => {
+      if (state.openedRemote) render(await currentStatus());
+    });
+  });
   try {
     const status = await refresh();
     state.mountpoint = status.defaultMountpoint;

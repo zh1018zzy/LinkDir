@@ -10,6 +10,8 @@ import android.provider.DocumentsContract
 import android.provider.DocumentsProvider
 import org.json.JSONArray
 import java.io.File
+import java.io.FileNotFoundException
+import java.util.UUID
 
 class LinkDiskDocumentsProvider : DocumentsProvider() {
     override fun onCreate(): Boolean {
@@ -26,7 +28,10 @@ class LinkDiskDocumentsProvider : DocumentsProvider() {
         row.add(DocumentsContract.Root.COLUMN_ROOT_ID, "linkdisk")
         row.add(DocumentsContract.Root.COLUMN_DOCUMENT_ID, "")
         row.add(DocumentsContract.Root.COLUMN_TITLE, displayName())
-        row.add(DocumentsContract.Root.COLUMN_FLAGS, DocumentsContract.Root.FLAG_SUPPORTS_CREATE)
+        row.add(
+            DocumentsContract.Root.COLUMN_FLAGS,
+            DocumentsContract.Root.FLAG_SUPPORTS_CREATE or DocumentsContract.Root.FLAG_SUPPORTS_IS_CHILD,
+        )
         row.add(DocumentsContract.Root.COLUMN_MIME_TYPES, "*/*")
         return cursor
     }
@@ -43,7 +48,7 @@ class LinkDiskDocumentsProvider : DocumentsProvider() {
         sortOrder: String?,
     ): Cursor {
         val cursor = MatrixCursor(projection ?: DOCUMENT_COLUMNS)
-        val json = LinkDiskNative.listJson(parentDocumentId) ?: return cursor
+        val json = LinkDiskNative.listJson(parentDocumentId) ?: throw FileNotFoundException(parentDocumentId)
         val entries = JSONArray(json)
         for (index in 0 until entries.length()) {
             val entry = entries.getJSONObject(index)
@@ -65,35 +70,68 @@ class LinkDiskDocumentsProvider : DocumentsProvider() {
         signal: CancellationSignal?,
     ): ParcelFileDescriptor {
         val context = context ?: error("missing context")
-        val file = File(context.cacheDir, "linkdisk-open/${documentId.hashCode()}")
+        val file = cacheFile(context.cacheDir, "linkdisk-open", documentId)
         file.parentFile?.mkdirs()
         if (LinkDiskNative.readTo(documentId, file.absolutePath) != 0) {
-            file.writeBytes(ByteArray(0))
+            throw FileNotFoundException(documentId)
         }
         val parsed = ParcelFileDescriptor.parseMode(mode)
+        val writable = mode.contains("w")
         return ParcelFileDescriptor.open(file, parsed, Handler(Looper.getMainLooper())) {
-            if (mode.contains("w")) {
-                LinkDiskNative.writeFrom(file.absolutePath, documentId)
+            if (writable && LinkDiskNative.writeFrom(file.absolutePath, documentId) != 0) {
+                throw java.io.IOException("write-back failed: $documentId")
             }
+            notifyPath(documentId)
         }
     }
 
     override fun createDocument(parentDocumentId: String, mimeType: String, displayName: String): String {
         val path = if (parentDocumentId.isEmpty()) displayName else "$parentDocumentId/$displayName"
         if (mimeType == DocumentsContract.Document.MIME_TYPE_DIR) {
-            LinkDiskNative.mkdir(path)
+            if (LinkDiskNative.mkdir(path) != 0) {
+                throw FileNotFoundException(path)
+            }
+            notifyPath(parentDocumentId)
             return path
         }
-        val context = context ?: return path
-        val file = File(context.cacheDir, "linkdisk-create/${path.hashCode()}")
+        val context = context ?: throw FileNotFoundException(path)
+        val file = cacheFile(context.cacheDir, "linkdisk-create", path)
         file.parentFile?.mkdirs()
         file.writeBytes(ByteArray(0))
-        LinkDiskNative.writeFrom(file.absolutePath, path)
+        if (LinkDiskNative.writeFrom(file.absolutePath, path) != 0) {
+            throw FileNotFoundException(path)
+        }
+        notifyPath(parentDocumentId)
+        notifyPath(path)
         return path
     }
 
     override fun deleteDocument(documentId: String) {
-        LinkDiskNative.unlink(documentId)
+        if (LinkDiskNative.unlink(documentId) != 0) {
+            throw FileNotFoundException(documentId)
+        }
+        notifyPath(documentId.substringBeforeLast('/', ""))
+        notifyPath(documentId)
+    }
+
+    override fun renameDocument(documentId: String, displayName: String): String {
+        val parent = documentId.substringBeforeLast('/', "")
+        val dest = if (parent.isEmpty() || parent == documentId) displayName else "$parent/$displayName"
+        if (LinkDiskNative.rename(documentId, dest) != 0) {
+            throw FileNotFoundException(documentId)
+        }
+        notifyPath(parent)
+        notifyPath(documentId)
+        notifyPath(dest)
+        return dest
+    }
+
+    override fun getDocumentType(documentId: String): String {
+        return if (documentId.isEmpty() || isDirectory(documentId)) {
+            DocumentsContract.Document.MIME_TYPE_DIR
+        } else {
+            "application/octet-stream"
+        }
     }
 
     private fun isDirectory(documentId: String): Boolean {
@@ -127,11 +165,39 @@ class LinkDiskDocumentsProvider : DocumentsProvider() {
         row.add(DocumentsContract.Document.COLUMN_LAST_MODIFIED, modified)
         row.add(
             DocumentsContract.Document.COLUMN_FLAGS,
-            if (isDir) DocumentsContract.Document.FLAG_DIR_SUPPORTS_CREATE else DocumentsContract.Document.FLAG_SUPPORTS_WRITE,
+            documentFlags(id, isDir),
         )
     }
 
+    private fun documentFlags(id: String, isDir: Boolean): Int {
+        if (id.isEmpty()) {
+            return DocumentsContract.Document.FLAG_DIR_SUPPORTS_CREATE
+        }
+        return if (isDir) {
+            DocumentsContract.Document.FLAG_DIR_SUPPORTS_CREATE or
+                DocumentsContract.Document.FLAG_SUPPORTS_DELETE or
+                DocumentsContract.Document.FLAG_SUPPORTS_RENAME
+        } else {
+            DocumentsContract.Document.FLAG_SUPPORTS_WRITE or
+                DocumentsContract.Document.FLAG_SUPPORTS_DELETE or
+                DocumentsContract.Document.FLAG_SUPPORTS_RENAME
+        }
+    }
+
+    private fun cacheFile(cacheDir: File, folder: String, documentId: String): File {
+        val safe = if (documentId.isEmpty()) "root" else documentId.replace('/', '_')
+        return File(File(cacheDir, folder), "$safe-${UUID.randomUUID()}")
+    }
+
+    private fun notifyPath(documentId: String) {
+        val resolver = context?.contentResolver ?: return
+        val uri = DocumentsContract.buildDocumentUri(AUTHORITY, documentId)
+        resolver.notifyChange(uri, null)
+        resolver.notifyChange(DocumentsContract.buildChildDocumentsUri(AUTHORITY, documentId), null)
+    }
+
     companion object {
+        private const val AUTHORITY = "app.linkdisk.desktop.documents"
         private val ROOT_COLUMNS = arrayOf(
             DocumentsContract.Root.COLUMN_ROOT_ID,
             DocumentsContract.Root.COLUMN_DOCUMENT_ID,

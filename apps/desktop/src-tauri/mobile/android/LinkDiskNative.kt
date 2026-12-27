@@ -8,4 +8,5 @@ object LinkDiskNative {
     external fun writeFrom(local: String, remote: String): Int
     external fun mkdir(path: String): Int
     external fun unlink(path: String): Int
+    external fun rename(from: String, to: String): Int
 }

@@ -14,6 +14,7 @@ fn main() {
             .flag("-fobjc-arc")
             .compile("linkdisk_ios_app_group");
         println!("cargo:rustc-link-lib=framework=Foundation");
+        println!("cargo:rustc-link-lib=framework=FileProvider");
         println!("cargo:rustc-link-lib=framework=SystemConfiguration");
         println!("cargo:rustc-link-lib=framework=Network");
         println!("cargo:rustc-link-lib=framework=Security");
