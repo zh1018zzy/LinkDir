@@ -8,6 +8,12 @@ ANDROID="$ROOT/apps/desktop/src-tauri/gen/android"
 IOS="$ROOT/apps/desktop/src-tauri/gen/apple"
 
 if [[ -d "$ANDROID/app/src/main" ]]; then
+  ANDROID_ICONS="$ROOT/apps/desktop/src-tauri/icons/android"
+  if [[ -d "$ANDROID_ICONS" ]]; then
+    mkdir -p "$ANDROID/app/src/main/res"
+    cp -R "$ANDROID_ICONS/." "$ANDROID/app/src/main/res/"
+    echo "applied Android launcher icons"
+  fi
   DEST="$ANDROID/app/src/main/java/app/linkdisk/desktop"
   mkdir -p "$DEST"
   cp "$MOBILE/android/"*.kt "$DEST/"
@@ -38,6 +44,12 @@ PY
 fi
 
 if [[ -d "$IOS" ]]; then
+  IOS_ICONS="$ROOT/apps/desktop/src-tauri/icons/ios"
+  IOS_SET="$IOS/Assets.xcassets/AppIcon.appiconset"
+  if [[ -d "$IOS_ICONS" && -d "$IOS_SET" ]]; then
+    cp "$IOS_ICONS/"*.png "$IOS_SET/"
+    echo "applied iOS app icons"
+  fi
   DEST="$IOS/LinkDiskFileProvider"
   mkdir -p "$DEST"
   cp "$MOBILE/ios/LinkDiskFileProvider.swift" "$DEST/"

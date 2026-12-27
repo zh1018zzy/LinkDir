@@ -361,9 +361,12 @@ function render(status: AppStatus) {
   root.innerHTML = `
     <div class="app">
       <header class="hero">
-        <div>
-          <h1>LinkDisk</h1>
-          <p>${t("app.tagline")}</p>
+        <div class="brand">
+          <img class="brand-mark" src="/logo.svg" alt="" width="44" height="44" />
+          <div>
+            <h1>LinkDisk</h1>
+            <p>${t("app.tagline")}</p>
+          </div>
         </div>
         <div class="hero-side">
           <label class="lang-switch">
@@ -452,9 +455,12 @@ function renderMobile(status: AppStatus) {
   root.innerHTML = `
     <div class="app">
       <header class="hero">
-        <div>
-          <h1>LinkDisk</h1>
-          <p>${t("mobile.hint")}</p>
+        <div class="brand">
+          <img class="brand-mark" src="/logo.svg" alt="" width="44" height="44" />
+          <div>
+            <h1>LinkDisk</h1>
+            <p>${t("mobile.hint")}</p>
+          </div>
         </div>
         <div class="hero-side">
           <label class="lang-switch">

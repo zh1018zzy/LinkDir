@@ -10,6 +10,8 @@ use linkdisk_mount::{mount_share, MountHandle};
 use linkdisk_proto::DEFAULT_PORT;
 use serde::Serialize;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
+use tauri::image::Image;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use tauri::menu::{Menu, MenuItem};
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -610,7 +612,7 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
     let menu = tray_menu(app.handle(), &locale)?;
 
     TrayIconBuilder::with_id("main-tray")
-        .icon(app.default_window_icon().unwrap().clone())
+        .icon(Image::from_bytes(include_bytes!("../icons/tray-32.png"))?)
         .tooltip("LinkDisk")
         .menu(&menu)
         .show_menu_on_left_click(false)
