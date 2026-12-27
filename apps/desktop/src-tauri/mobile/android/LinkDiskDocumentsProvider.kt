@@ -25,7 +25,7 @@ class LinkDiskDocumentsProvider : DocumentsProvider() {
         val row = cursor.newRow()
         row.add(DocumentsContract.Root.COLUMN_ROOT_ID, "linkdisk")
         row.add(DocumentsContract.Root.COLUMN_DOCUMENT_ID, "")
-        row.add(DocumentsContract.Root.COLUMN_TITLE, "LinkDisk")
+        row.add(DocumentsContract.Root.COLUMN_TITLE, displayName())
         row.add(DocumentsContract.Root.COLUMN_FLAGS, DocumentsContract.Root.FLAG_SUPPORTS_CREATE)
         row.add(DocumentsContract.Root.COLUMN_MIME_TYPES, "*/*")
         return cursor
@@ -33,7 +33,7 @@ class LinkDiskDocumentsProvider : DocumentsProvider() {
 
     override fun queryDocument(documentId: String, projection: Array<out String>?): Cursor {
         val cursor = MatrixCursor(projection ?: DOCUMENT_COLUMNS)
-        addDocument(cursor, documentId, if (documentId.isEmpty()) "LinkDisk" else documentId.substringAfterLast('/'), documentId.isEmpty() || isDirectory(documentId))
+        addDocument(cursor, documentId, if (documentId.isEmpty()) displayName() else documentId.substringAfterLast('/'), documentId.isEmpty() || isDirectory(documentId))
         return cursor
     }
 
@@ -147,5 +147,11 @@ class LinkDiskDocumentsProvider : DocumentsProvider() {
             DocumentsContract.Document.COLUMN_LAST_MODIFIED,
             DocumentsContract.Document.COLUMN_FLAGS,
         )
+    }
+
+    private fun displayName(): String {
+        val language = context?.resources?.configuration?.locales?.get(0)?.language
+            ?: java.util.Locale.getDefault().language
+        return if (language.startsWith("zh")) "连盘" else "LinkDisk"
     }
 }

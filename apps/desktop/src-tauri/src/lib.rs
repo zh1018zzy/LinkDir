@@ -376,6 +376,7 @@ fn set_locale(
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
         rebuild_tray(&app, &locale)?;
+        apply_window_title(&app, &locale);
     }
     #[cfg(any(target_os = "android", target_os = "ios"))]
     {
@@ -602,8 +603,17 @@ fn rebuild_tray(app: &AppHandle, locale: &str) -> Result<(), String> {
     let menu = tray_menu(app, locale).map_err(|err| err.to_string())?;
     if let Some(tray) = app.tray_by_id("main-tray") {
         tray.set_menu(Some(menu)).map_err(|err| err.to_string())?;
+        tray.set_tooltip(Some(i18n::t(locale, "app.name")))
+            .map_err(|err| err.to_string())?;
     }
     Ok(())
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn apply_window_title(app: &AppHandle, locale: &str) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.set_title(&i18n::t(locale, "app.name"));
+    }
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -613,7 +623,7 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
 
     TrayIconBuilder::with_id("main-tray")
         .icon(Image::from_bytes(include_bytes!("../icons/tray-32.png"))?)
-        .tooltip("LinkDisk")
+        .tooltip(i18n::t(&locale, "app.name"))
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id.as_ref() {
@@ -721,7 +731,10 @@ pub fn run() {
                 let _ = linkdisk_mobile::restore();
             }
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
-            setup_tray(app)?;
+            {
+                setup_tray(app)?;
+                apply_window_title(app.handle(), &current_locale(app.handle()));
+            }
             Ok(())
         })
         .on_window_event(|window, event| {

@@ -364,7 +364,7 @@ function render(status: AppStatus) {
         <div class="brand">
           <img class="brand-mark" src="/logo.svg" alt="" width="44" height="44" />
           <div>
-            <h1>LinkDisk</h1>
+            <h1>${t("app.name")}</h1>
             <p>${t("app.tagline")}</p>
           </div>
         </div>
@@ -458,7 +458,7 @@ function renderMobile(status: AppStatus) {
         <div class="brand">
           <img class="brand-mark" src="/logo.svg" alt="" width="44" height="44" />
           <div>
-            <h1>LinkDisk</h1>
+            <h1>${t("app.name")}</h1>
             <p>${t("mobile.hint")}</p>
           </div>
         </div>
@@ -514,6 +514,7 @@ function bindMobile() {
     const value = (event.target as HTMLSelectElement).value;
     if (value !== "zh-CN" && value !== "en") return;
     setLocale(value as Locale);
+    document.title = t("app.name");
     await syncBackendLocale();
     render(await currentStatus());
   });
@@ -627,6 +628,7 @@ function bind(status: AppStatus) {
     const value = (event.target as HTMLSelectElement).value;
     if (value !== "zh-CN" && value !== "en") return;
     setLocale(value as Locale);
+    document.title = t("app.name");
     await syncBackendLocale();
     render(await refresh());
   });
@@ -779,6 +781,7 @@ function bind(status: AppStatus) {
 
 async function boot() {
   setLocale(detectLocale());
+  document.title = t("app.name");
   await syncBackendLocale();
   try {
     const status = await refresh();

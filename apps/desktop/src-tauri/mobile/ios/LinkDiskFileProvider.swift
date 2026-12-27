@@ -19,9 +19,13 @@ final class LinkDiskFileProvider: NSObject, NSFileProviderReplicatedExtension {
 
     func invalidate() {}
 
+    private func displayName() -> String {
+        Locale.preferredLanguages.first?.hasPrefix("zh") == true ? "连盘" : "LinkDisk"
+    }
+
     func item(for identifier: NSFileProviderItemIdentifier, request: NSFileProviderRequest, completionHandler: @escaping (NSFileProviderItem?, Error?) -> Void) -> Progress {
         if identifier == .rootContainer {
-            completionHandler(LinkDiskItem(identifier: .rootContainer, filename: "LinkDisk", isDirectory: true), nil)
+            completionHandler(LinkDiskItem(identifier: .rootContainer, filename: displayName(), isDirectory: true), nil)
             return Progress()
         }
         var raw: UnsafeMutablePointer<CChar>?

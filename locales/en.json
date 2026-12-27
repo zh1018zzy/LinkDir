@@ -1,5 +1,6 @@
 {
-  "app.tagline": "Open another computer's folder as a drive on this one.",
+  "app.name": "LinkDisk",
+  "app.tagline": "Share a folder you can mount anywhere.",
   "lang.label": "Language",
   "lang.zh": "中文",
   "lang.en": "English",
