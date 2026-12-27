@@ -12,6 +12,7 @@ use crate::client::Client;
 use crate::error::{CoreError, Result};
 use crate::invite::Invite;
 use crate::lease::generate_client_id;
+use crate::session::ClientKind;
 
 type ClientOp<'a, T> = Pin<Box<dyn Future<Output = Result<T>> + Send + 'a>>;
 
@@ -25,6 +26,7 @@ struct RemoteInner {
     invite: Invite,
     idle: Mutex<Vec<Client>>,
     client_id: String,
+    kind: ClientKind,
     lease_ttl_ms: u64,
     open_writes: AtomicUsize,
     /// 当前仍可能持有范围锁的 `(路径, 主人, 是否 flock)`。
@@ -33,13 +35,18 @@ struct RemoteInner {
 
 impl RemoteShare {
     pub async fn connect(invite: Invite, pool_size: usize) -> Result<Self> {
+        Self::connect_as(invite, pool_size, ClientKind::Mount).await
+    }
+
+    /// 按访问方式连接。挂载、命令行和手机在共享端会显示成不同会话。
+    pub async fn connect_as(invite: Invite, pool_size: usize, kind: ClientKind) -> Result<Self> {
         let pool_size = pool_size.max(1);
         let client_id = generate_client_id();
         let mut idle = Vec::with_capacity(pool_size);
         let mut share_name = String::new();
         let mut lease_ttl_ms = 30_000;
         for _ in 0..pool_size {
-            let client = Client::connect_with_id(&invite, &client_id).await?;
+            let client = Client::connect_with_id(&invite, &client_id, kind).await?;
             share_name = client.share_name.clone();
             lease_ttl_ms = client.lease_ttl_ms;
             idle.push(client);
@@ -49,6 +56,7 @@ impl RemoteShare {
                 invite,
                 idle: Mutex::new(idle),
                 client_id,
+                kind,
                 lease_ttl_ms,
                 open_writes: AtomicUsize::new(0),
                 held_locks: Mutex::new(HashSet::new()),
@@ -334,7 +342,12 @@ impl RemoteShare {
             Err(err) if is_connection_error(&err) => {
                 drop(client);
                 let mut client =
-                    Client::connect_with_id(&self.inner.invite, &self.inner.client_id).await?;
+                    Client::connect_with_id(
+                        &self.inner.invite,
+                        &self.inner.client_id,
+                        self.inner.kind,
+                    )
+                    .await?;
                 match op(&mut client).await {
                     Ok(value) => {
                         self.checkin(client).await;
@@ -359,7 +372,7 @@ impl RemoteShare {
         if let Some(client) = self.inner.idle.lock().await.pop() {
             return Ok(client);
         }
-        Client::connect_with_id(&self.inner.invite, &self.inner.client_id).await
+        Client::connect_with_id(&self.inner.invite, &self.inner.client_id, self.inner.kind).await
     }
 
     async fn checkin(&self, client: Client) {
@@ -371,7 +384,7 @@ async fn renew_with_inner(inner: &RemoteInner) -> Result<()> {
     let mut client = if let Some(client) = inner.idle.lock().await.pop() {
         client
     } else {
-        Client::connect_with_id(&inner.invite, &inner.client_id).await?
+        Client::connect_with_id(&inner.invite, &inner.client_id, inner.kind).await?
     };
     let result = client.renew_leases().await;
     if result.is_ok() || !matches!(result, Err(ref err) if is_connection_error(err)) {

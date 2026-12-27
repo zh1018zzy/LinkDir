@@ -11,6 +11,7 @@ use tokio::net::TcpStream;
 use crate::error::{CoreError, Result};
 use crate::invite::{Invite, InviteTarget};
 use crate::lease::generate_client_id;
+use crate::session::{local_client_name, ClientKind};
 use crate::tls::connect_tls;
 use crate::transport::SessionStream;
 use crate::wan::connect_wan;
@@ -26,11 +27,15 @@ pub struct Client {
 
 impl Client {
     pub async fn connect(invite: &Invite) -> Result<Self> {
-        Self::connect_with_id(invite, &generate_client_id()).await
+        Self::connect_with_id(invite, &generate_client_id(), ClientKind::Cli).await
     }
 
     /// 使用指定客户端编号连接。同一挂载的多条连接必须共用同一个编号。
-    pub async fn connect_with_id(invite: &Invite, client_id: &str) -> Result<Self> {
+    pub async fn connect_with_id(
+        invite: &Invite,
+        client_id: &str,
+        kind: ClientKind,
+    ) -> Result<Self> {
         let mut stream = match &invite.target {
             InviteTarget::Tcp { addr, fingerprint } => {
                 let tcp = TcpStream::connect(addr).await?;
@@ -47,6 +52,8 @@ impl Client {
                     version: PROTOCOL_VERSION,
                     token: invite.token.clone(),
                     client_id: client_id.to_string(),
+                    client_kind: kind.as_str().to_string(),
+                    client_name: local_client_name(),
                 },
             },
             &[],

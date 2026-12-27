@@ -185,6 +185,27 @@ button:disabled {
   align-items: center;
 }
 
+.session-list {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.session-list h3 {
+  margin: 0;
+  font-size: 15px;
+}
+
+.session-item {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px;
+  align-items: start;
+  padding: 10px;
+  border: 1px solid var(--line);
+  background: var(--panel-2);
+}
+
 .footer {
   display: flex;
   justify-content: space-between;

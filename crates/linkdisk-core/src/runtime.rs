@@ -7,6 +7,7 @@ use crate::error::Result;
 use crate::invite::Invite;
 use crate::net::local_ipv4_addrs;
 use crate::server::{serve_on, ShareConfig};
+use crate::session::AccessSession;
 use crate::wan::WanShare;
 
 /// 一次正在进行的共享。同时提供局域网 TCP 和加密跨网通道。
@@ -15,11 +16,13 @@ pub struct ShareRuntime {
     tcp_addr: SocketAddr,
     tcp_task: tokio::task::JoinHandle<Result<()>>,
     wan: Option<WanShare>,
+    config: ShareConfig,
 }
 
 impl ShareRuntime {
     pub async fn start(config: ShareConfig) -> Result<Self> {
         let token = config.token.clone();
+        let runtime_config = config.clone();
         let (tcp_addr, tcp_task) = serve_on(config.clone()).await?;
         let config = Arc::new(config);
 
@@ -42,6 +45,7 @@ impl ShareRuntime {
             tcp_addr,
             tcp_task,
             wan,
+            config: runtime_config,
         })
     }
 
@@ -55,6 +59,18 @@ impl ShareRuntime {
 
     pub fn wan_ready(&self) -> bool {
         self.wan.is_some()
+    }
+
+    pub fn sessions(&self) -> Vec<AccessSession> {
+        self.config.access_sessions()
+    }
+
+    pub fn session_count(&self) -> usize {
+        self.sessions().len()
+    }
+
+    pub fn kick_session(&self, client_id: &str) -> Result<()> {
+        self.config.kick_session(client_id)
     }
 
     pub async fn stop(self) {

@@ -4,11 +4,15 @@ mod i18n;
 
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
 use anyhow::{bail, Context, Result};
 use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
 use i18n::{t, tf, translate_backend};
-use linkdisk_core::{generate_token, Client, Invite, RemoteShare, ShareConfig, ShareRuntime};
+use linkdisk_core::{
+    generate_token, AccessSession, Client, Invite, RemoteShare, ShareConfig, ShareRuntime,
+};
+use tokio::io::{AsyncBufReadExt, BufReader};
 use linkdisk_mount::mount_share;
 use linkdisk_proto::DEFAULT_PORT;
 use tracing_subscriber::EnvFilter;
@@ -366,10 +370,112 @@ async fn share(path: PathBuf, port: u16, token: Option<String>) -> Result<()> {
         }
     }
     println!("{}", t("cli.stopShareHint"));
-    tokio::signal::ctrl_c().await?;
+    println!("{}", t("cli.sessionHint"));
+    print_sessions(&runtime.sessions());
+    let mut last = session_fingerprint(&runtime.sessions());
+    let mut lines = BufReader::new(tokio::io::stdin()).lines();
+    let mut stdin_open = true;
+    loop {
+        tokio::select! {
+            _ = tokio::signal::ctrl_c() => break,
+            line = lines.next_line(), if stdin_open => {
+                match line {
+                    Ok(Some(line)) => handle_share_command(&runtime, line.trim()),
+                    _ => stdin_open = false,
+                }
+            }
+            _ = tokio::time::sleep(Duration::from_secs(2)) => {
+                let sessions = runtime.sessions();
+                let now = session_fingerprint(&sessions);
+                if now != last {
+                    print_sessions(&sessions);
+                    last = now;
+                }
+            }
+        }
+    }
     runtime.stop().await;
     println!("{}", t("cli.shareStopped"));
     Ok(())
+}
+
+fn session_fingerprint(sessions: &[AccessSession]) -> String {
+    sessions
+        .iter()
+        .map(|item| {
+            format!(
+                "{}:{}:{}:{}:{}",
+                item.client_id,
+                item.kind,
+                item.connections,
+                item.write_paths.join(","),
+                item.lock_paths.join(",")
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("|")
+}
+
+fn print_sessions(sessions: &[AccessSession]) {
+    if sessions.is_empty() {
+        println!("{}", t("cli.sessionsEmpty"));
+        return;
+    }
+    println!("{}", tf("cli.sessionsCount", &[("count", &sessions.len().to_string())]));
+    for item in sessions {
+        println!(
+            "  {}  {}  {}  {}  {}s/{}s  {}  {}",
+            short_id(&item.client_id),
+            item.kind,
+            item.name,
+            item.transport,
+            item.connected_secs,
+            item.idle_secs,
+            if item.write_paths.is_empty() {
+                "-".into()
+            } else {
+                item.write_paths.join(",")
+            },
+            if item.lock_paths.is_empty() {
+                "-".into()
+            } else {
+                item.lock_paths.join(",")
+            }
+        );
+    }
+}
+
+fn handle_share_command(runtime: &ShareRuntime, line: &str) {
+    if line.is_empty() {
+        return;
+    }
+    if line == "sessions" || line == "s" {
+        print_sessions(&runtime.sessions());
+        return;
+    }
+    if let Some(id) = line.strip_prefix("kick ").map(str::trim) {
+        if id.is_empty() {
+            println!("{}", t("cli.kickNeedId"));
+            return;
+        }
+        let sessions = runtime.sessions();
+        let Some(target) = sessions.iter().find(|item| {
+            item.client_id == id || item.client_id.starts_with(id)
+        }) else {
+            println!("{}", t("cli.sessionMissing"));
+            return;
+        };
+        match runtime.kick_session(&target.client_id) {
+            Ok(()) => println!("{}", tf("cli.kicked", &[("id", &short_id(&target.client_id))])),
+            Err(err) => println!("{}", translate_backend(&err.to_string())),
+        }
+        return;
+    }
+    println!("{}", t("cli.sessionHint"));
+}
+
+fn short_id(client_id: &str) -> String {
+    client_id.chars().take(8).collect()
 }
 
 async fn connect(raw: &str) -> Result<Client> {

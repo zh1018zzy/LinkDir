@@ -16,6 +16,9 @@ use crate::invite::tokens_equal;
 use crate::lease::{validate_client_id, LeaseTable};
 use crate::path::normalize_rel_path;
 use crate::range_lock::{LockRequest, RangeLockTable};
+use crate::session::{
+    validate_client_name, AccessSession, ClientKind, SessionTable,
+};
 use crate::tls::{accept_tls, TlsIdentity};
 use crate::transport::SessionStream;
 use crate::version::VersionTable;
@@ -32,6 +35,7 @@ pub struct ShareConfig {
     pub leases: Arc<LeaseTable>,
     pub versions: Arc<VersionTable>,
     pub range_locks: Arc<RangeLockTable>,
+    pub sessions: Arc<SessionTable>,
     pub lease_ttl: Duration,
 }
 
@@ -57,12 +61,41 @@ impl ShareConfig {
             tls: TlsIdentity::generate()?,
             leases: Arc::new(LeaseTable::new()),
             range_locks: Arc::new(RangeLockTable::new()),
+            sessions: Arc::new(SessionTable::new()),
             lease_ttl: Duration::from_millis(DEFAULT_LEASE_TTL_MS),
         })
     }
 
     pub fn fingerprint(&self) -> &str {
         self.tls.fingerprint()
+    }
+
+    /// 当前仍连着的访问会话，并附上写租约和范围锁。
+    pub fn access_sessions(&self) -> Vec<AccessSession> {
+        self.sessions
+            .snapshot()
+            .into_iter()
+            .map(|session| AccessSession {
+                write_paths: self.leases.write_paths_for(&session.client_id),
+                lock_paths: self.range_locks.paths_for(&session.client_id),
+                client_id: session.client_id,
+                kind: session.kind,
+                name: session.name,
+                transport: session.transport,
+                peer: session.peer,
+                connections: session.connections,
+                connected_secs: session.connected_secs,
+                idle_secs: session.idle_secs,
+            })
+            .collect()
+    }
+
+    /// 断开一个访问会话，并立刻释放它的写租约和范围锁。
+    pub fn kick_session(&self, client_id: &str) -> Result<()> {
+        self.sessions.kick(client_id)?;
+        self.leases.drop_client(client_id);
+        self.range_locks.drop_client(client_id);
+        Ok(())
     }
 }
 
@@ -80,7 +113,7 @@ pub async fn serve(config: ShareConfig) -> Result<()> {
         let config = Arc::clone(&config);
         let acceptor = acceptor.clone();
         tokio::spawn(async move {
-            if let Err(err) = handle_tcp_client(stream, acceptor, config).await {
+            if let Err(err) = handle_tcp_client(stream, acceptor, config, peer).await {
                 warn!("客户端 {peer} 结束: {err}");
             }
         });
@@ -102,7 +135,7 @@ pub async fn serve_on(
             let config = Arc::clone(&config);
             let acceptor = acceptor.clone();
             tokio::spawn(async move {
-                if let Err(err) = handle_tcp_client(stream, acceptor, config).await {
+                if let Err(err) = handle_tcp_client(stream, acceptor, config, peer).await {
                     warn!("客户端 {peer} 结束: {err}");
                 }
             });
@@ -140,13 +173,25 @@ async fn handle_tcp_client(
     stream: TcpStream,
     acceptor: tokio_rustls::TlsAcceptor,
     config: Arc<ShareConfig>,
+    peer: SocketAddr,
 ) -> Result<()> {
     stream.set_nodelay(true)?;
     let tls = accept_tls(&acceptor, stream).await?;
-    handle_client(SessionStream::lan_server(tls), config).await
+    handle_client(
+        SessionStream::lan_server(tls),
+        config,
+        "lan",
+        peer.to_string(),
+    )
+    .await
 }
 
-pub(crate) async fn handle_client<S>(mut stream: S, config: Arc<ShareConfig>) -> Result<()>
+pub(crate) async fn handle_client<S>(
+    mut stream: S,
+    config: Arc<ShareConfig>,
+    transport: &str,
+    peer: String,
+) -> Result<()>
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {
@@ -156,6 +201,8 @@ where
             version,
             token,
             client_id,
+            client_kind,
+            client_name,
         } => {
             if version != PROTOCOL_VERSION {
                 reply_err(
@@ -175,6 +222,20 @@ where
                 reply_err(&mut stream, hello.id, err.code(), &err.to_string()).await?;
                 return Ok(());
             }
+            if let Err(err) = validate_client_name(&client_name) {
+                reply_err(&mut stream, hello.id, err.code(), &err.to_string()).await?;
+                return Ok(());
+            }
+            if config.sessions.is_kicked(&client_id) {
+                reply_err(
+                    &mut stream,
+                    hello.id,
+                    ErrorCode::Unauthorized,
+                    "会话已被共享端断开",
+                )
+                .await?;
+                return Ok(());
+            }
             write_frame(
                 &mut stream,
                 &Envelope {
@@ -188,7 +249,23 @@ where
                 &[],
             )
             .await?;
-            return serve_session(stream, config, client_id).await;
+            let guard = config.sessions.join(
+                &client_id,
+                ClientKind::parse(&client_kind),
+                &client_name,
+                transport,
+                &peer,
+            );
+            info!(
+                "访问会话接入 {} {} {} {}",
+                client_id,
+                ClientKind::parse(&client_kind).as_str(),
+                client_name,
+                peer
+            );
+            let result = serve_session(stream, Arc::clone(&config), client_id, guard.kick_notify()).await;
+            drop(guard);
+            return result;
         }
         _ => {
             reply_err(
@@ -203,20 +280,34 @@ where
     }
 }
 
-async fn serve_session<S>(mut stream: S, config: Arc<ShareConfig>, client_id: String) -> Result<()>
+async fn serve_session<S>(
+    mut stream: S,
+    config: Arc<ShareConfig>,
+    client_id: String,
+    kick: Arc<tokio::sync::Notify>,
+) -> Result<()>
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {
     loop {
-        let (request, payload) = match read_frame(&mut stream).await {
-            Ok(frame) => frame,
-            Err(linkdisk_proto::ProtoError::Io(err))
-                if err.kind() == std::io::ErrorKind::UnexpectedEof =>
-            {
-                return Ok(());
-            }
-            Err(err) => return Err(err.into()),
+        if config.sessions.is_kicked(&client_id) {
+            return Ok(());
+        }
+        let kicked = kick.notified();
+        tokio::pin!(kicked);
+        let (request, payload) = tokio::select! {
+            _ = &mut kicked => return Ok(()),
+            frame = read_frame(&mut stream) => match frame {
+                Ok(frame) => frame,
+                Err(linkdisk_proto::ProtoError::Io(err))
+                    if err.kind() == std::io::ErrorKind::UnexpectedEof =>
+                {
+                    return Ok(());
+                }
+                Err(err) => return Err(err.into()),
+            },
         };
+        config.sessions.touch(&client_id);
         if let Err(err) = dispatch(&mut stream, &config, &client_id, request, payload).await {
             warn!("请求处理失败: {err}");
             return Err(err);

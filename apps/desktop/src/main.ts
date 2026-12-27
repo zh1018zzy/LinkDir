@@ -11,10 +11,24 @@ import {
   type Locale,
 } from "./i18n";
 
+interface AccessSession {
+  clientId: string;
+  kind: string;
+  name: string;
+  transport: string;
+  peer: string;
+  connections: number;
+  connectedSecs: number;
+  idleSecs: number;
+  writePaths: string[];
+  lockPaths: string[];
+}
+
 interface ShareStatus {
   active: boolean;
   path: string | null;
   invites: string[];
+  sessions: AccessSession[];
 }
 
 interface MountStatus {
@@ -86,7 +100,7 @@ async function refresh(): Promise<AppStatus> {
 
 function previewStatus(): AppStatus {
   return {
-    share: { active: false, path: null, invites: [] },
+    share: { active: false, path: null, invites: [], sessions: [] },
     mount: { active: false, mountpoint: null, shareName: null },
     drives: [],
     mountReady: false,
@@ -110,6 +124,118 @@ async function currentStatus(): Promise<AppStatus> {
 
 function currentMountpoint(status: AppStatus): string {
   return state.mountpoint || status.defaultMountpoint;
+}
+
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function formatDuration(seconds: number): string {
+  if (seconds < 60) return t("share.durationSecs", { count: seconds });
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return t("share.durationMins", { count: minutes });
+  return t("share.durationHours", { count: Math.floor(minutes / 60) });
+}
+
+function sessionKindLabel(kind: string): string {
+  if (kind === "mount") return t("share.kindMount");
+  if (kind === "cli") return t("share.kindCli");
+  if (kind === "mobile") return t("share.kindMobile");
+  return t("share.kindUnknown");
+}
+
+function renderSessions(sessions: AccessSession[]): string {
+  if (!sessions.length) {
+    return `<div id="share-sessions"><p class="hint">${t("share.sessionsEmpty")}</p></div>`;
+  }
+  const rows = sessions
+    .map((session) => {
+      const writes = session.writePaths.length
+        ? escapeHtml(session.writePaths.join(", "))
+        : t("share.none");
+      const locks = session.lockPaths.length
+        ? escapeHtml(session.lockPaths.join(", "))
+        : t("share.none");
+      return `
+        <div class="session-item">
+          <div>
+            <strong>${escapeHtml(session.name)}</strong>
+            <span class="hint">${sessionKindLabel(session.kind)} · ${
+              session.transport === "wan" ? t("share.transportWan") : t("share.transportLan")
+            }</span>
+            <div class="hint">${t("share.sessionMeta", {
+              connected: formatDuration(session.connectedSecs),
+              idle: formatDuration(session.idleSecs),
+              connections: session.connections,
+            })}</div>
+            <div class="hint">${t("share.writePaths", { paths: writes })}</div>
+            <div class="hint">${t("share.lockPaths", { paths: locks })}</div>
+          </div>
+          <button class="secondary" data-kick="${escapeHtml(session.clientId)}">${t("share.kick")}</button>
+        </div>`;
+    })
+    .join("");
+  return `<div id="share-sessions"><div class="session-list"><h3>${t("share.sessions", {
+    count: sessions.length,
+  })}</h3>${rows}</div></div>`;
+}
+
+let pollTimer: number | undefined;
+let lastSessionStamp = "";
+
+function sessionStamp(sessions: AccessSession[]): string {
+  return JSON.stringify(sessions);
+}
+
+function bindKickButtons() {
+  document.querySelectorAll<HTMLButtonElement>("[data-kick]").forEach((button) => {
+    button.addEventListener("click", async () => {
+      const clientId = button.dataset.kick;
+      if (!clientId) return;
+      if (!window.confirm(t("share.kickConfirm"))) return;
+      try {
+        await invoke("kick_session", { clientId });
+        setMessage("msg.sessionKicked");
+      } catch (error) {
+        setBackendError(error);
+      }
+      render(await refresh());
+    });
+  });
+}
+
+function ensurePolling(status: AppStatus) {
+  lastSessionStamp = sessionStamp(status.share.sessions || []);
+  if (status.share.active && pollTimer === undefined) {
+    pollTimer = window.setInterval(async () => {
+      try {
+        const next = await refresh();
+        if (!next.share.active) {
+          render(next);
+          return;
+        }
+        const stamp = sessionStamp(next.share.sessions || []);
+        if (stamp === lastSessionStamp) return;
+        lastSessionStamp = stamp;
+        const host = document.querySelector("#share-sessions");
+        if (!host) {
+          render(next);
+          return;
+        }
+        host.outerHTML = renderSessions(next.share.sessions || []);
+        bindKickButtons();
+      } catch {
+        // 轮询失败时等下一次。
+      }
+    }, 2000);
+  } else if (!status.share.active && pollTimer !== undefined) {
+    window.clearInterval(pollTimer);
+    pollTimer = undefined;
+  }
 }
 
 async function syncBackendLocale() {
@@ -203,6 +329,7 @@ function render(status: AppStatus) {
             }
           </div>
           <div class="invite-list">${shareInvites || `<p class="hint">${t("share.invitesEmpty")}</p>`}</div>
+          ${status.share.active ? renderSessions(status.share.sessions) : ""}
         </article>
 
         <article class="card">
@@ -241,6 +368,7 @@ function render(status: AppStatus) {
   `;
 
   bind(status);
+  ensurePolling(status);
 }
 
 function renderMobile(status: AppStatus) {
@@ -450,6 +578,13 @@ function bind(status: AppStatus) {
 
   document.querySelector("#stop-share")?.addEventListener("click", async () => {
     try {
+      const latest = await refresh();
+      if (latest.share.sessions.length > 0) {
+        const confirmed = window.confirm(
+          t("share.stopConfirm", { count: latest.share.sessions.length }),
+        );
+        if (!confirmed) return;
+      }
       await invoke("stop_share");
       setMessage("msg.shareStopped");
     } catch (error) {
@@ -457,6 +592,8 @@ function bind(status: AppStatus) {
     }
     render(await refresh());
   });
+
+  bindKickButtons();
 
   document.querySelectorAll<HTMLButtonElement>("[data-copy]").forEach((button) => {
     button.addEventListener("click", async () => {

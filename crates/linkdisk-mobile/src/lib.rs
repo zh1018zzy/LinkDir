@@ -6,7 +6,7 @@ use std::os::raw::{c_char, c_int};
 use std::path::PathBuf;
 use std::sync::{LazyLock, Mutex, OnceLock};
 
-use linkdisk_core::{Invite, RemoteShare};
+use linkdisk_core::{ClientKind, Invite, RemoteShare};
 use linkdisk_proto::DirEntry;
 use serde::Serialize;
 use tokio::runtime::Runtime;
@@ -64,7 +64,7 @@ pub fn set_storage_dir(dir: impl Into<PathBuf>) {
 pub fn connect(raw: &str) -> Result<ClientStatus, String> {
     let invite = Invite::parse(raw).map_err(|err| err.to_string())?;
     let share = runtime()
-        .block_on(RemoteShare::connect(invite, 2))
+        .block_on(RemoteShare::connect_as(invite, 2, ClientKind::Mobile))
         .map_err(|err| format!("connect_failed:{err}"))?;
     let share_name = share.share_name.clone();
     let mut state = STATE.lock().expect("手机会话锁");

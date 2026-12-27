@@ -85,8 +85,9 @@ async fn accept_loop(endpoint: Endpoint, config: Arc<ShareConfig>) {
                     Ok((send, recv)) => {
                         let stream = SessionStream::wan(send, recv, conn.clone());
                         let config = Arc::clone(&config);
+                        let peer = conn.remote_id().to_string();
                         tokio::spawn(async move {
-                            if let Err(err) = handle_client(stream, config).await {
+                            if let Err(err) = handle_client(stream, config, "wan", peer).await {
                                 warn!("跨网客户端结束: {err}");
                             }
                         });

@@ -151,6 +151,27 @@ impl RangeLockTable {
         }
     }
 
+    /// 某个客户端当前仍持有范围锁的路径。
+    pub fn paths_for(&self, client_id: &str) -> Vec<String> {
+        let mut inner = self.lock_inner();
+        inner.sweep();
+        inner
+            .files
+            .iter()
+            .filter(|(_, locks)| locks.iter().any(|lock| lock.client_id == client_id))
+            .map(|(path, _)| path.clone())
+            .collect()
+    }
+
+    /// 断开客户端时立刻释放它持有的范围锁。
+    pub fn drop_client(&self, client_id: &str) {
+        let mut inner = self.lock_inner();
+        for locks in inner.files.values_mut() {
+            locks.retain(|lock| lock.client_id != client_id);
+        }
+        inner.files.retain(|_, locks| !locks.is_empty());
+    }
+
     /// 清掉过期锁，避免客户端断开后文件一直锁着。
     pub fn sweep(&self) {
         self.lock_inner().sweep();

@@ -188,6 +188,27 @@ impl LeaseTable {
         self.lock().sweep();
     }
 
+    /// 某个客户端当前仍有效的写租约路径。
+    pub fn write_paths_for(&self, client_id: &str) -> Vec<String> {
+        let mut inner = self.lock();
+        inner.sweep();
+        inner
+            .writes
+            .iter()
+            .filter(|(_, lease)| lease.client_id == client_id)
+            .map(|(path, _)| path.clone())
+            .collect()
+    }
+
+    /// 断开客户端时立刻释放它的写租约和打开句柄。
+    pub fn drop_client(&self, client_id: &str) {
+        let mut inner = self.lock();
+        inner.writes.retain(|_, lease| lease.client_id != client_id);
+        inner
+            .handles
+            .retain(|_, handle| handle.client_id != client_id);
+    }
+
     /// 当前仍有效的写租约路径，供共享端检查本机是否改过这些文件。
     pub fn write_paths(&self) -> Vec<String> {
         let mut inner = self.lock();

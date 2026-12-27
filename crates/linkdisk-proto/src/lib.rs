@@ -8,7 +8,7 @@ use thiserror::Error;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 /// 协议版本。握手时双方必须一致。
-pub const PROTOCOL_VERSION: u16 = 6;
+pub const PROTOCOL_VERSION: u16 = 7;
 /// 写租约默认有效期。客户端应按更短间隔续租。
 pub const DEFAULT_LEASE_TTL_MS: u64 = 30_000;
 /// 默认监听端口。
@@ -37,6 +37,12 @@ pub enum Message {
         token: String,
         /// 同一挂载或同一访问会话共用一个客户端编号，租约按它记账。
         client_id: String,
+        /// 访问方式：`mount`、`cli`、`mobile`。旧字段缺省时视为未知。
+        #[serde(default)]
+        client_kind: String,
+        /// 访问端主机名，便于共享端辨认是哪一台设备。
+        #[serde(default)]
+        client_name: String,
     },
     HelloOk {
         version: u16,

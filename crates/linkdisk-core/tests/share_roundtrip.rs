@@ -1,9 +1,11 @@
 use std::fs;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use linkdisk_core::{serve_on, Client, Invite, ShareConfig, ShareRuntime};
+use linkdisk_core::{
+    generate_client_id, serve_on, Client, ClientKind, Invite, RemoteShare, ShareConfig, ShareRuntime,
+};
 
 fn temp_dir(prefix: &str) -> PathBuf {
     let stamp = SystemTime::now()
@@ -331,5 +333,102 @@ async fn wan_invite_list_read_write() {
     assert_eq!(note, "加密写入".as_bytes());
 
     runtime.stop().await;
+    let _ = fs::remove_dir_all(root);
+}
+
+async fn wait_session_count(config: &ShareConfig, count: usize) {
+    for _ in 0..50 {
+        if config.access_sessions().len() == count {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    panic!(
+        "访问会话数量是 {}，期望 {count}",
+        config.access_sessions().len()
+    );
+}
+
+#[tokio::test]
+async fn share_lists_cli_session_and_drops_it_on_disconnect() {
+    let root = temp_dir("session");
+    fs::write(root.join("hello.txt"), b"hello").unwrap();
+
+    let token = "test-token-session".to_string();
+    let mut config = ShareConfig::new(root.clone(), token.clone(), 0).unwrap();
+    config.bind = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0);
+    let fingerprint = config.fingerprint().to_string();
+    let inspect = config.clone();
+    let (addr, handle) = serve_on(config).await.unwrap();
+    let invite = Invite::tcp(addr, token, fingerprint);
+
+    let mut client = Client::connect(&invite).await.unwrap();
+    wait_session_count(&inspect, 1).await;
+    let sessions = inspect.access_sessions();
+    assert_eq!(sessions[0].kind, "cli");
+    assert_eq!(sessions[0].transport, "lan");
+    assert_eq!(sessions[0].client_id, client.client_id);
+    assert!(!sessions[0].name.is_empty());
+    assert_eq!(sessions[0].connections, 1);
+
+    client.list("").await.unwrap();
+    drop(client);
+    wait_session_count(&inspect, 0).await;
+
+    handle.abort();
+    let _ = fs::remove_dir_all(root);
+}
+
+#[tokio::test]
+async fn mount_pool_is_one_session_and_kick_drops_write_lease() {
+    let root = temp_dir("session-kick");
+    fs::write(root.join("note.txt"), b"hello").unwrap();
+
+    let token = "test-token-kick".to_string();
+    let mut config = ShareConfig::new(root.clone(), token.clone(), 0).unwrap();
+    config.bind = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0);
+    let fingerprint = config.fingerprint().to_string();
+    let inspect = config.clone();
+    let (addr, handle) = serve_on(config).await.unwrap();
+    let invite = Invite::tcp(addr, token, fingerprint);
+
+    let share = RemoteShare::connect(invite.clone(), 3).await.unwrap();
+    wait_session_count(&inspect, 1).await;
+    let sessions = inspect.access_sessions();
+    assert_eq!(sessions[0].kind, "mount");
+    assert_eq!(sessions[0].connections, 3);
+
+    let client_id = generate_client_id();
+    let mut writer = Client::connect_with_id(&invite, &client_id, ClientKind::Cli)
+        .await
+        .unwrap();
+    let mut other = Client::connect(&invite).await.unwrap();
+    wait_session_count(&inspect, 3).await;
+    let lease = writer.open_file("note.txt", true).await.unwrap();
+    let writer_session = inspect
+        .access_sessions()
+        .into_iter()
+        .find(|item| item.client_id == client_id)
+        .unwrap();
+    assert_eq!(writer_session.write_paths, vec!["note.txt".to_string()]);
+
+    inspect.kick_session(&client_id).unwrap();
+    let err = writer.list("").await.unwrap_err();
+    assert!(
+        err.to_string().contains("会话已被共享端断开")
+            || err.to_string().contains("连接")
+            || err.to_string().to_lowercase().contains("eof")
+            || err.to_string().contains("broken")
+            || err.to_string().contains("reset"),
+        "{err}"
+    );
+    let reconnect = Client::connect_with_id(&invite, &client_id, ClientKind::Cli).await;
+    assert!(reconnect.is_err());
+    other.write_all("note.txt", b"after-kick").await.unwrap();
+    assert_eq!(other.read_all("note.txt").await.unwrap(), b"after-kick");
+    let _ = lease;
+
+    drop(share);
+    handle.abort();
     let _ = fs::remove_dir_all(root);
 }

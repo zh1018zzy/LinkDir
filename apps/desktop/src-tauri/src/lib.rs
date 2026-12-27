@@ -5,7 +5,7 @@ mod i18n;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use linkdisk_core::{generate_token, Invite, RemoteShare, ShareConfig, ShareRuntime};
+use linkdisk_core::{generate_token, AccessSession, Invite, RemoteShare, ShareConfig, ShareRuntime};
 use linkdisk_mount::{mount_share, MountHandle};
 use linkdisk_proto::DEFAULT_PORT;
 use serde::Serialize;
@@ -49,6 +49,7 @@ struct ShareStatus {
     active: bool,
     path: Option<String>,
     invites: Vec<String>,
+    sessions: Vec<AccessSession>,
 }
 
 #[derive(Serialize)]
@@ -86,6 +87,11 @@ async fn get_status(state: tauri::State<'_, AppState>) -> Result<AppStatus, Stri
                     .share
                     .as_ref()
                     .map(|item| item.invites.clone())
+                    .unwrap_or_default(),
+                sessions: inner
+                    .share
+                    .as_ref()
+                    .map(|item| item.runtime.sessions())
                     .unwrap_or_default(),
             },
             MountStatus {
@@ -154,6 +160,24 @@ async fn stop_share(state: tauri::State<'_, AppState>) -> Result<AppStatus, Stri
     drop(inner);
     if let Some(session) = session {
         session.runtime.stop().await;
+    }
+    get_status(state).await
+}
+
+#[tauri::command]
+async fn kick_session(
+    client_id: String,
+    state: tauri::State<'_, AppState>,
+) -> Result<AppStatus, String> {
+    {
+        let inner = state.inner.lock().await;
+        let Some(session) = inner.share.as_ref() else {
+            return Err("share_not_active".into());
+        };
+        session
+            .runtime
+            .kick_session(&client_id)
+            .map_err(|err| err.to_string())?;
     }
     get_status(state).await
 }
@@ -596,6 +620,18 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
                 let app = app.clone();
                 tauri::async_runtime::spawn(async move {
                     if let Some(state) = app.try_state::<AppState>() {
+                        let has_sessions = {
+                            let inner = state.inner.lock().await;
+                            inner
+                                .share
+                                .as_ref()
+                                .map(|item| item.runtime.session_count() > 0)
+                                .unwrap_or(false)
+                        };
+                        if has_sessions {
+                            show_main(&app);
+                            return;
+                        }
                         let mut inner = state.inner.lock().await;
                         let session = inner.share.take();
                         drop(inner);
@@ -650,6 +686,7 @@ pub fn run() {
             get_status,
             start_share,
             stop_share,
+            kick_session,
             mount_invite,
             unmount_drive,
             open_drive,
