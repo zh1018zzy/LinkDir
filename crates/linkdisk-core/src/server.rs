@@ -19,6 +19,7 @@ use crate::range_lock::{LockRequest, RangeLockTable};
 use crate::tls::{accept_tls, TlsIdentity};
 use crate::transport::SessionStream;
 use crate::version::VersionTable;
+use crate::volume;
 
 /// 共享服务配置。
 #[derive(Clone)]
@@ -295,6 +296,12 @@ fn handle_fs(
             }
             Ok((Message::StatOk { entry }, Vec::new()))
         }
+        Message::StatFs => Ok((
+            Message::StatFsOk {
+                volume: volume::volume_stat(root)?,
+            },
+            Vec::new(),
+        )),
         Message::Read { path, offset, len } => {
             let path = normalize_rel_path(&path)?;
             let (data, eof) = fsops::read_range(root, &path, offset, len)?;

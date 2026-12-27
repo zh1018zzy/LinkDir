@@ -626,7 +626,22 @@ impl Filesystem for RemoteFs {
     }
 
     fn statfs(&self, _req: &Request, _ino: INodeNo, reply: ReplyStatfs) {
-        reply.statfs(1 << 30, 1 << 29, 1 << 29, 1 << 20, 1 << 19, 4096, 255, 4096);
+        match self.block_on(self.share.stat_fs()) {
+            Ok(volume) => {
+                let bsize = u64::from(volume.block_size.max(512));
+                reply.statfs(
+                    volume.total_bytes / bsize,
+                    volume.free_bytes / bsize,
+                    volume.available_bytes / bsize,
+                    1_000_000,
+                    500_000,
+                    bsize as u32,
+                    255,
+                    bsize as u32,
+                );
+            }
+            Err(err) => reply.error(err),
+        }
     }
 
     fn getlk(

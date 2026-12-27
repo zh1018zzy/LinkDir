@@ -2,7 +2,7 @@ use std::path::Path;
 
 use linkdisk_proto::{
     read_frame, write_frame, DirEntry, Envelope, ErrorCode, Message, RangeLockInfo, TrashEntry,
-    DEFAULT_CHUNK_SIZE, DEFAULT_LEASE_TTL_MS, PROTOCOL_VERSION,
+    VolumeStat, DEFAULT_CHUNK_SIZE, DEFAULT_LEASE_TTL_MS, PROTOCOL_VERSION,
 };
 use tokio::fs::File;
 use tokio::io::AsyncWriteExt;
@@ -85,6 +85,13 @@ impl Client {
             .await?
         {
             (Message::ListOk { entries }, _) => Ok(entries),
+            other => unexpected(other.0),
+        }
+    }
+
+    pub async fn stat_fs(&mut self) -> Result<VolumeStat> {
+        match self.request(Message::StatFs, &[]).await? {
+            (Message::StatFsOk { volume }, _) => Ok(volume),
             other => unexpected(other.0),
         }
     }

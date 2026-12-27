@@ -8,7 +8,7 @@ use thiserror::Error;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 /// 协议版本。握手时双方必须一致。
-pub const PROTOCOL_VERSION: u16 = 5;
+pub const PROTOCOL_VERSION: u16 = 6;
 /// 写租约默认有效期。客户端应按更短间隔续租。
 pub const DEFAULT_LEASE_TTL_MS: u64 = 30_000;
 /// 默认监听端口。
@@ -54,6 +54,11 @@ pub enum Message {
     },
     StatOk {
         entry: DirEntry,
+    },
+    /// 查询共享根目录所在磁盘的容量。
+    StatFs,
+    StatFsOk {
+        volume: VolumeStat,
     },
     Read {
         path: String,
@@ -192,6 +197,15 @@ pub struct TrashEntry {
     pub is_dir: bool,
     pub size: u64,
     pub deleted_unix_ms: u64,
+}
+
+/// 共享端磁盘容量。挂载盘应显示这些真实数值，而不是固定占位大小。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct VolumeStat {
+    pub total_bytes: u64,
+    pub free_bytes: u64,
+    pub available_bytes: u64,
+    pub block_size: u32,
 }
 
 /// 一段已经生效的范围锁，供 `TestLock` 回报冲突方。

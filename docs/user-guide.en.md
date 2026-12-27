@@ -30,7 +30,7 @@ Install LinkDisk on both devices. Sharing alone does not need a mount driver. Mo
 
 Also note:
 
-- Both sides should run the same generation of LinkDisk. The current protocol version is `5`
+- Both sides should run the same generation of LinkDisk. The current protocol version is `6`
 - LAN access uses TCP. The sharing computer must allow LinkDisk through the firewall. The Windows installer opens ports `17420-17440`
 - Cross-network access uses QUIC over UDP. Both sides need internet access. If the network blocks UDP, the connection may be slow or fail
 

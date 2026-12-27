@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-use linkdisk_proto::{DirEntry, RangeLockInfo, TrashEntry, DEFAULT_CHUNK_SIZE};
+use linkdisk_proto::{DirEntry, RangeLockInfo, TrashEntry, VolumeStat, DEFAULT_CHUNK_SIZE};
 use tokio::sync::Mutex;
 
 use crate::client::Client;
@@ -66,6 +66,11 @@ impl RemoteShare {
             Box::pin(async move { client.list(&path).await })
         })
         .await
+    }
+
+    pub async fn stat_fs(&self) -> Result<VolumeStat> {
+        self.with_client(|client| Box::pin(async move { client.stat_fs().await }))
+            .await
     }
 
     pub async fn stat(&self, path: &str) -> Result<DirEntry> {

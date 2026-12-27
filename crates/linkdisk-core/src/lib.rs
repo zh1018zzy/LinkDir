@@ -11,9 +11,10 @@ pub mod range_lock;
 pub mod remote;
 pub mod runtime;
 pub mod server;
-pub mod version;
 mod tls;
 mod transport;
+pub mod version;
+pub mod volume;
 mod wan;
 
 pub use client::Client;

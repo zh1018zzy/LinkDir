@@ -42,6 +42,12 @@ async fn share_list_read_write_and_trash() {
     let content = client.read_all("hello.txt").await.unwrap();
     assert_eq!(content, b"hello linkdisk");
 
+    let remote_volume = client.stat_fs().await.unwrap();
+    let local_volume = linkdisk_core::volume::volume_stat(&root).unwrap();
+    assert_eq!(remote_volume.total_bytes, local_volume.total_bytes);
+    assert_eq!(remote_volume.block_size, local_volume.block_size);
+    assert!(remote_volume.available_bytes <= remote_volume.total_bytes);
+
     client
         .write_all("docs/note.txt", "第一行\n第二行".as_bytes())
         .await

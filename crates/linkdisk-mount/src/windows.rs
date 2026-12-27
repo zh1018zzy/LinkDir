@@ -490,8 +490,9 @@ impl FileSystemContext for MountFs {
     }
 
     fn get_volume_info(&self, out_volume_info: &mut VolumeInfo) -> winfsp::Result<()> {
-        out_volume_info.total_size = 1u64 << 40;
-        out_volume_info.free_size = 1u64 << 39;
+        let volume = self.block_on(self.share.stat_fs())?;
+        out_volume_info.total_size = volume.total_bytes;
+        out_volume_info.free_size = volume.available_bytes;
         out_volume_info.set_volume_label(&self.share.share_name);
         Ok(())
     }
