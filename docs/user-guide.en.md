@@ -47,7 +47,7 @@ Download the files for your system from [GitHub Releases](https://github.com/zh1
 | macOS Apple Silicon | `LinkDisk_<version>_aarch64.dmg` | `linkdisk-macos-aarch64` |
 | macOS Intel | `LinkDisk_<version>_x64.dmg` | `linkdisk-macos-x86_64` |
 
-`<version>` is the release number, such as `0.1.0`. The same release page also has the Android `LinkDisk_<version>_android.apk` and the unsigned iOS `LinkDisk.ipa`. Installing the iOS package on a normal iPhone needs Apple developer signing.
+`<version>` is the release number, such as `0.1.1`. The same release page also has the Android `LinkDisk_<version>_android.apk` and the unsigned iOS `LinkDisk.ipa`. Installing the iOS package on a normal iPhone needs Apple developer signing.
 
 - Windows: run the desktop installer. If WinFsp is missing, setup tries to install it silently. You can run the CLI binary as downloaded, or rename it to `linkdisk.exe` and put it on PATH
 - Linux: install the `.deb`, or mark the AppImage / CLI binary executable. Install FUSE before mounting, for example on Debian / Ubuntu:

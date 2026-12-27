@@ -2993,7 +2993,7 @@ checksum = "91d3c7928816ab9ebef4682f0ade7e64c74f0ecd50428cef4eeaa5aa62155307"
 
 [[package]]
 name = "linkdisk-cli"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "clap",
@@ -3009,7 +3009,7 @@ dependencies = [
 
 [[package]]
 name = "linkdisk-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "hex",
  "if-addrs",
@@ -3031,7 +3031,7 @@ dependencies = [
 
 [[package]]
 name = "linkdisk-desktop"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "cc",
  "linkdisk-core",
@@ -3051,7 +3051,7 @@ dependencies = [
 
 [[package]]
 name = "linkdisk-mobile"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "jni 0.21.1",
  "linkdisk-core",
@@ -3063,7 +3063,7 @@ dependencies = [
 
 [[package]]
 name = "linkdisk-mount"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "fuser",
  "libc",
@@ -3077,7 +3077,7 @@ dependencies = [
 
 [[package]]
 name = "linkdisk-proto"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde",
  "serde_json",
