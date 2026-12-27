@@ -1,8 +1,11 @@
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
-use linkdisk_proto::{read_frame, write_frame, Envelope, ErrorCode, Message, PROTOCOL_VERSION};
+use linkdisk_proto::{
+    read_frame, write_frame, Envelope, ErrorCode, Message, DEFAULT_LEASE_TTL_MS, PROTOCOL_VERSION,
+};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::{TcpListener, TcpStream};
 use tracing::{info, warn};
@@ -10,7 +13,9 @@ use tracing::{info, warn};
 use crate::error::{CoreError, Result};
 use crate::fsops;
 use crate::invite::tokens_equal;
+use crate::lease::{validate_client_id, LeaseTable};
 use crate::path::normalize_rel_path;
+use crate::version::VersionTable;
 use crate::tls::{accept_tls, TlsIdentity};
 use crate::transport::SessionStream;
 
@@ -22,6 +27,9 @@ pub struct ShareConfig {
     pub bind: SocketAddr,
     pub share_name: String,
     pub tls: TlsIdentity,
+    pub leases: Arc<LeaseTable>,
+    pub versions: Arc<VersionTable>,
+    pub lease_ttl: Duration,
 }
 
 impl ShareConfig {
@@ -38,11 +46,14 @@ impl ShareConfig {
             .map(|value| value.to_string_lossy().to_string())
             .unwrap_or_else(|| "share".into());
         Ok(Self {
+            versions: Arc::new(VersionTable::load(&root)),
             root,
             token,
             bind: SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), port),
             share_name,
             tls: TlsIdentity::generate()?,
+            leases: Arc::new(LeaseTable::new()),
+            lease_ttl: Duration::from_millis(DEFAULT_LEASE_TTL_MS),
         })
     }
 
@@ -58,6 +69,7 @@ pub async fn serve(config: ShareConfig) -> Result<()> {
     info!("共享已监听 {local}，根目录 {}", config.root.display());
     let acceptor = config.tls.acceptor()?;
     let config = Arc::new(config);
+    spawn_lease_sweeper(Arc::clone(&config));
 
     loop {
         let (stream, peer) = listener.accept().await?;
@@ -79,6 +91,7 @@ pub async fn serve_on(
     let local = listener.local_addr()?;
     let acceptor = config.tls.acceptor()?;
     let config = Arc::new(config);
+    spawn_lease_sweeper(Arc::clone(&config));
     let handle = tokio::spawn(async move {
         loop {
             let (stream, peer) = listener.accept().await?;
@@ -92,6 +105,26 @@ pub async fn serve_on(
         }
     });
     Ok((local, handle))
+}
+
+fn spawn_lease_sweeper(config: Arc<ShareConfig>) {
+    tokio::spawn(async move {
+        let mut ticker = tokio::time::interval(Duration::from_secs(5));
+        loop {
+            ticker.tick().await;
+            config.leases.sweep();
+            revoke_host_changed_leases(&config);
+        }
+    });
+}
+
+fn revoke_host_changed_leases(config: &ShareConfig) {
+    for path in config.leases.write_paths() {
+        if config.versions.host_changed(&config.root, &path).unwrap_or(false) {
+            let _ = config.versions.observe(&config.root, &path);
+            config.leases.revoke_path(&path);
+        }
+    }
 }
 
 async fn handle_tcp_client(
@@ -110,7 +143,11 @@ where
 {
     let (hello, _) = read_frame(&mut stream).await?;
     match hello.body {
-        Message::Hello { version, token } => {
+        Message::Hello {
+            version,
+            token,
+            client_id,
+        } => {
             if version != PROTOCOL_VERSION {
                 reply_err(
                     &mut stream,
@@ -125,6 +162,10 @@ where
                 reply_err(&mut stream, hello.id, ErrorCode::Unauthorized, "邀请码无效").await?;
                 return Ok(());
             }
+            if let Err(err) = validate_client_id(&client_id) {
+                reply_err(&mut stream, hello.id, err.code(), &err.to_string()).await?;
+                return Ok(());
+            }
             write_frame(
                 &mut stream,
                 &Envelope {
@@ -132,11 +173,13 @@ where
                     body: Message::HelloOk {
                         version: PROTOCOL_VERSION,
                         share_name: config.share_name.clone(),
+                        lease_ttl_ms: config.lease_ttl.as_millis() as u64,
                     },
                 },
                 &[],
             )
             .await?;
+            return serve_session(stream, config, client_id).await;
         }
         _ => {
             reply_err(
@@ -149,7 +192,12 @@ where
             return Ok(());
         }
     }
+}
 
+async fn serve_session<S>(mut stream: S, config: Arc<ShareConfig>, client_id: String) -> Result<()>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
     loop {
         let (request, payload) = match read_frame(&mut stream).await {
             Ok(frame) => frame,
@@ -160,22 +208,42 @@ where
             }
             Err(err) => return Err(err.into()),
         };
-        if let Err(err) = dispatch(&mut stream, &config.root, request, payload).await {
+        if let Err(err) = dispatch(&mut stream, &config, &client_id, request, payload).await {
             warn!("请求处理失败: {err}");
             return Err(err);
         }
     }
 }
 
-async fn dispatch<S>(stream: &mut S, root: &Path, request: Envelope, payload: Vec<u8>) -> Result<()>
+async fn dispatch<S>(
+    stream: &mut S,
+    config: &ShareConfig,
+    client_id: &str,
+    request: Envelope,
+    payload: Vec<u8>,
+) -> Result<()>
 where
     S: AsyncWrite + Unpin,
 {
     let id = request.id;
-    let root = root.to_path_buf();
-    let result = tokio::task::spawn_blocking(move || handle_fs(&root, request.body, payload))
-        .await
-        .map_err(|err| CoreError::Other(err.to_string()))?;
+    let root = config.root.clone();
+    let leases = Arc::clone(&config.leases);
+    let versions = Arc::clone(&config.versions);
+    let lease_ttl = config.lease_ttl;
+    let client_id = client_id.to_string();
+    let result = tokio::task::spawn_blocking(move || {
+        handle_fs(
+            &root,
+            &leases,
+            &versions,
+            lease_ttl,
+            &client_id,
+            request.body,
+            payload,
+        )
+    })
+    .await
+    .map_err(|err| CoreError::Other(err.to_string()))?;
 
     match result {
         Ok((body, payload)) => {
@@ -188,25 +256,33 @@ where
     Ok(())
 }
 
-fn handle_fs(root: &Path, body: Message, payload: Vec<u8>) -> Result<(Message, Vec<u8>)> {
+fn handle_fs(
+    root: &Path,
+    leases: &LeaseTable,
+    versions: &VersionTable,
+    lease_ttl: Duration,
+    client_id: &str,
+    body: Message,
+    payload: Vec<u8>,
+) -> Result<(Message, Vec<u8>)> {
     match body {
         Message::List { path } => {
             let path = normalize_rel_path(&path)?;
-            Ok((
-                Message::ListOk {
-                    entries: fsops::list_dir(root, &path)?,
-                },
-                Vec::new(),
-            ))
+            let mut entries = fsops::list_dir(root, &path)?;
+            for entry in &mut entries {
+                if !entry.is_dir {
+                    entry.generation = versions.observe(root, &entry.path)?;
+                }
+            }
+            Ok((Message::ListOk { entries }, Vec::new()))
         }
         Message::Stat { path } => {
             let path = normalize_rel_path(&path)?;
-            Ok((
-                Message::StatOk {
-                    entry: fsops::stat_path(root, &path)?,
-                },
-                Vec::new(),
-            ))
+            let mut entry = fsops::stat_path(root, &path)?;
+            if !entry.is_dir {
+                entry.generation = versions.observe(root, &path)?;
+            }
+            Ok((Message::StatOk { entry }, Vec::new()))
         }
         Message::Read { path, offset, len } => {
             let path = normalize_rel_path(&path)?;
@@ -219,7 +295,11 @@ fn handle_fs(root: &Path, body: Message, payload: Vec<u8>) -> Result<(Message, V
             truncate,
         } => {
             let path = normalize_rel_path(&path)?;
+            reject_if_host_changed(root, leases, versions, &path)?;
+            leases.authorize_write(root, client_id, &path, lease_ttl)?;
+            versions.check_write(root, &path, None)?;
             let written = fsops::write_range(root, &path, offset, truncate, &payload)?;
+            versions.commit_remote(root, &path)?;
             Ok((Message::WriteOk { written }, Vec::new()))
         }
         Message::Mkdir { path } => {
@@ -230,22 +310,58 @@ fn handle_fs(root: &Path, body: Message, payload: Vec<u8>) -> Result<(Message, V
         Message::Create { path } => {
             let path = normalize_rel_path(&path)?;
             fsops::create_file(root, &path)?;
+            versions.commit_remote(root, &path)?;
+            Ok((Message::Ok, Vec::new()))
+        }
+        Message::Open {
+            path,
+            write,
+            expected_generation,
+        } => {
+            let path = normalize_rel_path(&path)?;
+            if write {
+                reject_if_host_changed(root, leases, versions, &path)?;
+                versions.check_write(root, &path, expected_generation)?;
+            }
+            let handle = leases.open(root, client_id, &path, write, lease_ttl)?;
+            if write {
+                versions.begin_write(root, &path)?;
+            }
+            Ok((Message::OpenOk { handle }, Vec::new()))
+        }
+        Message::Close { handle } => {
+            leases.close(client_id, handle)?;
+            Ok((Message::Ok, Vec::new()))
+        }
+        Message::Renew => {
+            leases.renew(client_id, lease_ttl);
             Ok((Message::Ok, Vec::new()))
         }
         Message::Truncate { path, size } => {
             let path = normalize_rel_path(&path)?;
+            reject_if_host_changed(root, leases, versions, &path)?;
+            leases.authorize_write(root, client_id, &path, lease_ttl)?;
+            versions.check_write(root, &path, None)?;
             fsops::truncate_file(root, &path, size)?;
+            versions.commit_remote(root, &path)?;
             Ok((Message::Ok, Vec::new()))
         }
         Message::Rename { from, to, replace } => {
             let from = normalize_rel_path(&from)?;
             let to = normalize_rel_path(&to)?;
+            leases.authorize_exclusive_path(client_id, &from)?;
+            leases.authorize_exclusive_path(client_id, &to)?;
             fsops::rename_path(root, &from, &to, replace)?;
+            leases.rename_path(&from, &to);
+            versions.rename_path(&from, &to);
             Ok((Message::Ok, Vec::new()))
         }
         Message::Unlink { path } => {
             let path = normalize_rel_path(&path)?;
+            leases.authorize_exclusive_path(client_id, &path)?;
             fsops::unlink_to_trash(root, &path)?;
+            leases.forget_path(&path);
+            versions.forget_path(&path);
             Ok((Message::Ok, Vec::new()))
         }
         Message::ListTrash => Ok((
@@ -262,7 +378,7 @@ fn handle_fs(root: &Path, body: Message, payload: Vec<u8>) -> Result<(Message, V
             fsops::empty_trash(root)?;
             Ok((Message::Ok, Vec::new()))
         }
-        Message::Hello { .. } => Err(CoreError::protocol(
+        Message::Hello { .. } | Message::HelloOk { .. } => Err(CoreError::protocol(
             ErrorCode::InvalidRequest,
             "握手已经完成",
         )),
@@ -271,6 +387,23 @@ fn handle_fs(root: &Path, body: Message, payload: Vec<u8>) -> Result<(Message, V
             "服务端不接受该消息",
         )),
     }
+}
+
+fn reject_if_host_changed(
+    root: &Path,
+    leases: &LeaseTable,
+    versions: &VersionTable,
+    path: &str,
+) -> Result<()> {
+    if leases.has_write_lease(path) && versions.host_changed(root, path)? {
+        let _ = versions.observe(root, path);
+        leases.revoke_path(path);
+        return Err(CoreError::protocol(
+            ErrorCode::Conflict,
+            "文件已被其他设备或共享端本机修改",
+        ));
+    }
+    Ok(())
 }
 
 async fn reply_err<S>(stream: &mut S, id: u64, code: ErrorCode, message: &str) -> Result<()>

@@ -32,6 +32,13 @@ const STATUS_FILE_IS_A_DIRECTORY: i32 = 0xC000_00BAu32 as i32;
 const STATUS_NOT_A_DIRECTORY: i32 = 0xC000_0103u32 as i32;
 const STATUS_ACCESS_DENIED: i32 = 0xC000_0022u32 as i32;
 const STATUS_INVALID_PARAMETER: i32 = 0xC000_000Du32 as i32;
+const STATUS_SHARING_VIOLATION: i32 = 0xC000_0043u32 as i32;
+const FILE_WRITE_DATA: u32 = 0x0000_0002;
+const FILE_APPEND_DATA: u32 = 0x0000_0004;
+const FILE_WRITE_EA: u32 = 0x0000_0010;
+const FILE_WRITE_ATTRIBUTES: u32 = 0x0000_0100;
+const DELETE: u32 = 0x0001_0000;
+const GENERIC_WRITE: u32 = 0x4000_0000;
 
 /// 已挂上的 Windows 盘符。
 pub struct WindowsMount {
@@ -148,14 +155,18 @@ struct MountFs {
 pub struct MountFile {
     path: Mutex<String>,
     is_dir: bool,
+    write: bool,
+    handle: Option<u64>,
     dir_buffer: DirBuffer,
 }
 
 impl MountFile {
-    fn new(path: String, is_dir: bool) -> Self {
+    fn new(path: String, is_dir: bool, write: bool, handle: Option<u64>) -> Self {
         Self {
             path: Mutex::new(path),
             is_dir,
+            write,
+            handle,
             dir_buffer: DirBuffer::new(),
         }
     }
@@ -231,7 +242,7 @@ impl FileSystemContext for MountFs {
         &self,
         file_name: &U16CStr,
         create_options: u32,
-        _granted_access: u32,
+        granted_access: u32,
         file_info: &mut OpenFileInfo,
     ) -> winfsp::Result<Self::FileContext> {
         let path = win_path_to_rel(file_name);
@@ -239,11 +250,21 @@ impl FileSystemContext for MountFs {
         if create_options & FILE_DIRECTORY_FILE != 0 && !entry.is_dir {
             return Err(FspError::NTSTATUS(STATUS_NOT_A_DIRECTORY));
         }
+        let write = !entry.is_dir && wants_write(granted_access);
+        let handle = if entry.is_dir {
+            None
+        } else {
+            Some(self.block_on(self.share.open(&path, write))?)
+        };
         Self::fill_from_entry(file_info.as_mut(), &entry);
-        Ok(MountFile::new(path, entry.is_dir))
+        Ok(MountFile::new(path, entry.is_dir, write, handle))
     }
 
-    fn close(&self, _context: Self::FileContext) {}
+    fn close(&self, context: Self::FileContext) {
+        if let Some(handle) = context.handle {
+            let _ = self.block_on(self.share.close(handle, context.write));
+        }
+    }
 
     fn create(
         &self,
@@ -263,13 +284,31 @@ impl FileSystemContext for MountFs {
             self.block_on(self.share.mkdir(&path))?;
         } else {
             self.block_on(self.share.create_file(&path))?;
-            if allocation_size > 0 {
-                self.block_on(self.share.truncate(&path, allocation_size))?;
+        }
+        let handle = if is_dir {
+            None
+        } else {
+            Some(self.block_on(self.share.open(&path, true))?)
+        };
+        if !is_dir && allocation_size > 0 {
+            if let Err(err) = self.block_on(self.share.truncate(&path, allocation_size)) {
+                if let Some(handle) = handle {
+                    let _ = self.block_on(self.share.close(handle, true));
+                }
+                return Err(err);
             }
         }
-        let entry = self.block_on(self.share.stat(&path))?;
+        let entry = match self.block_on(self.share.stat(&path)) {
+            Ok(entry) => entry,
+            Err(err) => {
+                if let Some(handle) = handle {
+                    let _ = self.block_on(self.share.close(handle, true));
+                }
+                return Err(err);
+            }
+        };
         Self::fill_from_entry(file_info.as_mut(), &entry);
-        Ok(MountFile::new(path, is_dir))
+        Ok(MountFile::new(path, is_dir, !is_dir, handle))
     }
 
     fn get_file_info(
@@ -490,6 +529,18 @@ fn to_fsp(err: CoreError) -> FspError {
         ErrorCode::NotADirectory => STATUS_NOT_A_DIRECTORY,
         ErrorCode::Unauthorized => STATUS_ACCESS_DENIED,
         ErrorCode::InvalidPath | ErrorCode::InvalidRequest => STATUS_INVALID_PARAMETER,
+        ErrorCode::Locked | ErrorCode::Conflict => STATUS_SHARING_VIOLATION,
         ErrorCode::UnsupportedVersion | ErrorCode::Io => STATUS_UNEXPECTED_IO_ERROR,
     })
+}
+
+fn wants_write(granted_access: u32) -> bool {
+    granted_access
+        & (FILE_WRITE_DATA
+            | FILE_APPEND_DATA
+            | FILE_WRITE_EA
+            | FILE_WRITE_ATTRIBUTES
+            | DELETE
+            | GENERIC_WRITE)
+        != 0
 }

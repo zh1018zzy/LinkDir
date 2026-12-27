@@ -8,7 +8,9 @@ use thiserror::Error;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 /// 协议版本。握手时双方必须一致。
-pub const PROTOCOL_VERSION: u16 = 2;
+pub const PROTOCOL_VERSION: u16 = 4;
+/// 写租约默认有效期。客户端应按更短间隔续租。
+pub const DEFAULT_LEASE_TTL_MS: u64 = 30_000;
 /// 默认监听端口。
 pub const DEFAULT_PORT: u16 = 17420;
 /// 单次读写的默认块大小。
@@ -33,10 +35,13 @@ pub enum Message {
     Hello {
         version: u16,
         token: String,
+        /// 同一挂载或同一访问会话共用一个客户端编号，租约按它记账。
+        client_id: String,
     },
     HelloOk {
         version: u16,
         share_name: String,
+        lease_ttl_ms: u64,
     },
     List {
         path: String,
@@ -75,6 +80,23 @@ pub enum Message {
     Create {
         path: String,
     },
+    /// 打开文件。`write` 为 true 时申请整文件写租约。
+    Open {
+        path: String,
+        write: bool,
+        /// 整文件写回时带上打开前看到的版本。挂载分段写入可以不填。
+        #[serde(default)]
+        expected_generation: Option<u64>,
+    },
+    OpenOk {
+        handle: u64,
+    },
+    /// 关闭打开句柄。写句柄全部关闭后释放写租约。
+    Close {
+        handle: u64,
+    },
+    /// 续租当前客户端持有的全部写租约。
+    Renew,
     /// 把文件长度改成 `size`，可伸长或截断。
     Truncate {
         path: String,
@@ -119,6 +141,9 @@ pub struct DirEntry {
     pub is_dir: bool,
     pub size: u64,
     pub modified_unix_ms: u64,
+    /// 共享端维护的文件版本。内容变化后递增，不依赖各设备时钟。
+    #[serde(default)]
+    pub generation: u64,
 }
 
 /// 回收站中的一项。`id` 用于还原，`original_path` 是删除前的相对路径。
@@ -146,6 +171,10 @@ pub enum ErrorCode {
     NotEmpty,
     InvalidRequest,
     Io,
+    /// 文件已被其他客户端以写方式占用。
+    Locked,
+    /// 文件版本已变化，当前写入基于过期内容。
+    Conflict,
 }
 
 #[derive(Debug, Error)]
@@ -220,10 +249,10 @@ mod tests {
         let (mut client, mut server) = duplex(64 * 1024);
         let envelope = Envelope {
             id: 7,
-            body: Message::Write {
+            body: Message::Open {
                 path: "notes.txt".into(),
-                offset: 0,
-                truncate: true,
+                write: true,
+                expected_generation: None,
             },
         };
         write_frame(&mut client, &envelope, b"hello").await.unwrap();
@@ -231,9 +260,9 @@ mod tests {
         assert_eq!(decoded.id, 7);
         assert_eq!(payload, b"hello");
         match decoded.body {
-            Message::Write { path, truncate, .. } => {
+            Message::Open { path, write, .. } => {
                 assert_eq!(path, "notes.txt");
-                assert!(truncate);
+                assert!(write);
             }
             other => panic!("unexpected message: {other:?}"),
         }

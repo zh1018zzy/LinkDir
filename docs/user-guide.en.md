@@ -30,9 +30,9 @@ Install LinkDisk on both devices. Sharing alone does not need a mount driver. Mo
 
 Also note:
 
-- Both sides should run the same generation of LinkDisk. The current protocol version is `2`
-- On a LAN, the sharing computer must allow LinkDisk through the firewall. The Windows installer opens ports `17420-17440`
-- Cross-network use requires internet access on both sides
+- Both sides should run the same generation of LinkDisk. The current protocol version is `4`
+- LAN access uses TCP. The sharing computer must allow LinkDisk through the firewall. The Windows installer opens ports `17420-17440`
+- Cross-network access uses QUIC over UDP. Both sides need internet access. If the network blocks UDP, the connection may be slow or fail
 
 Current packages are not code-signed for Windows or macOS. Windows may show a SmartScreen prompt. On macOS, allow the app in Privacy & Security.
 
@@ -137,7 +137,7 @@ A share usually prints two kinds of invite.
 iroh:endpoint...#token
 ```
 
-Use this when the devices are not on the same LAN. LinkDisk tries a direct connection first, then a relay. The relay only forwards ciphertext and cannot read file contents.
+Use this when the devices are not on the same LAN. The connection uses QUIC over UDP. LinkDisk tries a direct connection first, then a relay. The relay only forwards ciphertext and cannot read file contents. QUIC retransmits and keeps order on top of UDP, so file transfer stays reliable.
 
 **LAN invite**:
 
@@ -145,7 +145,7 @@ Use this when the devices are not on the same LAN. LinkDisk tries a direct conne
 192.168.1.8:17420#token#fingerprint
 ```
 
-Use this on the same LAN. It is usually faster. The last field is the sharing computer's certificate fingerprint. Copy the whole string.
+Use this on the same LAN. It is usually faster. A LAN connection uses TCP, then TLS. The last field is the sharing computer's certificate fingerprint. Copy the whole string.
 
 Suggested order:
 
@@ -226,22 +226,50 @@ If the sharing side stops first, open files on the other computer will start fai
 
 ## Security
 
-- An invite code is the key to that one shared folder. Anyone with the full code can read and write it
-- Do not post invite codes publicly. Stop sharing when finished. A new share gets a new token by default
-- LAN connections use TLS and check the certificate fingerprint in the invite
-- Cross-network connections are encrypted
-- Access is limited to the folder you chose. `..` cannot escape that folder
-- One share currently has one invite. There is no read-only mode and no per-device revoke. To cut off access, stop sharing
+### How permissions work
 
-Share only folders you are willing to let the other person read and change. Do not share a whole disk, home directory, or system folder.
+After sharing starts, a device without the invite cannot get in. The connection must present the token from the invite. A wrong token is rejected.
+
+Anyone with the full invite can read and write that one shared folder: list, open, edit, create, rename, move items to trash, and restore or empty the trash. There are no accounts and no read-only mode. The same invite can be used by more than one person at the same time.
+
+Access stays inside the folder you chose. `..`, absolute paths, and symlinks that leave that folder are rejected. The trash directory `.linkdisk-trash` does not appear in ordinary listings and cannot be opened as a normal path.
+
+File operations run as the user currently logged in on the sharing computer. If the operating system denies that user access to a file, the remote side also fails. The remote side does not see the original Windows ACLs or Linux permission bits. When mounted on Linux / macOS, directories appear enterable and files appear readable and writable.
+
+One share currently has one invite. There is no read-only mode and no per-device revoke. To cut off access, stop sharing. A new share gets a new token and a new LAN certificate by default.
+
+### Is transfer encrypted
+
+After sharing starts, file contents are encrypted between the two computers. LinkDisk first opens an encrypted channel, then sends the token and file data inside it.
+
+LAN connections use TLS. Each share creates a certificate used only for that session. The other computer checks the fingerprint in the invite and disconnects if it does not match.
+
+Cross-network connections use encrypted QUIC. A public relay only forwards ciphertext and cannot read file contents. The relay may still see that a connection happened.
+
+Someone capturing packets on the path usually cannot see file contents or the token. An invite sent through chat or email is plain text, so send it only to people you trust.
+
+Files on disk stay as they are. LinkDisk encrypts the transfer. It does not add another password to files on the sharing computer.
+
+### TCP or UDP
+
+A LAN invite uses TCP. On the same network the computers can usually connect directly. TCP retransmits and keeps order, which suits stable file transfer on a LAN. The firewall needs to allow LinkDisk TCP ports.
+
+A cross-network invite uses QUIC over UDP. QUIC adds encryption, retransmission, and ordering on top of UDP, so file transfer stays reliable. UDP is often easier for a direct connection through a home router. Some company networks block UDP. In that case the connection may be slow or fail; try a LAN invite or another network.
+
+Raw UDP does not guarantee delivery. LinkDisk uses reliable QUIC across networks, and TCP on a LAN.
+
+Do not post invite codes publicly. Stop sharing when finished. Share only folders you are willing to let the other person read and change. Do not share a whole disk, home directory, or system folder.
 
 ## Current limits
 
 - One shared folder at a time; the desktop app mounts one location at a time
 - No accounts. Access means “has the invite code”
-- No file locking. If two devices edit the same file, the later write can overwrite the earlier one
+- Only one remote device can write a file at a time. If another device tries to edit it, the file is reported as in use. After the file is closed or the connection times out, another device can write
+- If the sharing computer changes a file while a remote device is writing it, later remote writes fail so the local edit is not overwritten
+- If a command-line upload or phone write-back finds that the original file has changed, the local content is saved as `name (conflict).ext`
 - Access stops if the sharing computer sleeps, goes offline, or quits LinkDisk
-- Cross-network use needs internet access. If a company network blocks UDP, the connection may be slow or fail
+- Cross-network use needs internet access and UDP. If a company network blocks UDP, the connection may be slow or fail
+- Files on disk stay as they are; the transfer is encrypted
 - The desktop app cannot manage trash yet
 
 ## Troubleshooting
@@ -273,6 +301,10 @@ The LAN invite was copied incompletely, or sharing was restarted and the certifi
 **Invalid invite**
 
 The token is wrong, or sharing was stopped and started again. Ask for a new invite.
+
+**The file is being edited on another device**
+
+Another device already has the file open for writing. Wait until that device closes it, then save again. If the other device disconnected, wait briefly for the write lease to expire and retry. A failed command-line upload or phone write-back may also save the local content as a `(conflict)` copy.
 
 **Mounted files open slowly**
 

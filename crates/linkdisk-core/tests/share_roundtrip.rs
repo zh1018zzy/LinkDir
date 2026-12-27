@@ -95,6 +95,122 @@ async fn share_list_read_write_and_trash() {
 }
 
 #[tokio::test]
+async fn second_writer_is_locked_until_close() {
+    let root = temp_dir("lease");
+    fs::write(root.join("note.txt"), b"hello").unwrap();
+
+    let token = "test-token-lease".to_string();
+    let mut config = ShareConfig::new(root.clone(), token.clone(), 0).unwrap();
+    config.bind = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0);
+    let fingerprint = config.fingerprint().to_string();
+    let (addr, handle) = serve_on(config).await.unwrap();
+    let invite = Invite::tcp(addr, token, fingerprint);
+
+    let mut writer = Client::connect(&invite).await.unwrap();
+    let mut other = Client::connect(&invite).await.unwrap();
+    let lease = writer.open_file("note.txt", true).await.unwrap();
+
+    let err = other.write_all("note.txt", b"conflict").await.unwrap_err();
+    assert!(err.to_string().contains("文件正在被其他设备修改"));
+    assert!(err.to_string().contains("已保存为"));
+    let content = other.read_all("note.txt").await.unwrap();
+    assert_eq!(content, b"hello");
+    let copy = other.read_all("note (conflict).txt").await.unwrap();
+    assert_eq!(copy, b"conflict");
+
+    writer.close_file(lease).await.unwrap();
+    other.write_all("note.txt", b"updated").await.unwrap();
+    let content = writer.read_all("note.txt").await.unwrap();
+    assert_eq!(content, b"updated");
+
+    handle.abort();
+    let _ = fs::remove_dir_all(root);
+}
+
+#[tokio::test]
+async fn expired_write_lease_can_be_taken_over() {
+    let root = temp_dir("lease-ttl");
+    fs::write(root.join("note.txt"), b"hello").unwrap();
+
+    let token = "test-token-ttl".to_string();
+    let mut config = ShareConfig::new(root.clone(), token.clone(), 0).unwrap();
+    config.bind = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0);
+    config.lease_ttl = std::time::Duration::from_millis(250);
+    let fingerprint = config.fingerprint().to_string();
+    let (addr, handle) = serve_on(config).await.unwrap();
+    let invite = Invite::tcp(addr, token, fingerprint);
+
+    let mut writer = Client::connect(&invite).await.unwrap();
+    let mut other = Client::connect(&invite).await.unwrap();
+    writer.open_file("note.txt", true).await.unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+    other.write_all("note.txt", b"taken").await.unwrap();
+    let content = other.read_all("note.txt").await.unwrap();
+    assert_eq!(content, b"taken");
+
+    handle.abort();
+    let _ = fs::remove_dir_all(root);
+}
+
+#[tokio::test]
+async fn host_edit_revokes_remote_write_lease() {
+    let root = temp_dir("host-edit");
+    fs::write(root.join("note.txt"), b"hello").unwrap();
+
+    let token = "test-token-host".to_string();
+    let mut config = ShareConfig::new(root.clone(), token.clone(), 0).unwrap();
+    config.bind = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0);
+    let fingerprint = config.fingerprint().to_string();
+    let (addr, handle) = serve_on(config).await.unwrap();
+    let invite = Invite::tcp(addr, token, fingerprint);
+
+    let mut writer = Client::connect(&invite).await.unwrap();
+    writer.open_file("note.txt", true).await.unwrap();
+    fs::write(root.join("note.txt"), b"edited-on-host").unwrap();
+    let err = writer
+        .write_range("note.txt", 0, true, b"from-remote")
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("文件已被其他设备或共享端本机修改"));
+    let content = fs::read(root.join("note.txt")).unwrap();
+    assert_eq!(content, b"edited-on-host");
+
+    handle.abort();
+    let _ = fs::remove_dir_all(root);
+}
+
+#[tokio::test]
+async fn stale_generation_write_creates_conflict_copy() {
+    let root = temp_dir("generation");
+    fs::write(root.join("note.txt"), b"hello").unwrap();
+
+    let token = "test-token-gen".to_string();
+    let mut config = ShareConfig::new(root.clone(), token.clone(), 0).unwrap();
+    config.bind = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0);
+    let fingerprint = config.fingerprint().to_string();
+    let (addr, handle) = serve_on(config).await.unwrap();
+    let invite = Invite::tcp(addr, token, fingerprint);
+
+    let mut first = Client::connect(&invite).await.unwrap();
+    let mut second = Client::connect(&invite).await.unwrap();
+    let seen = first.stat("note.txt").await.unwrap().generation;
+    second.write_all("note.txt", b"second").await.unwrap();
+    let err = first
+        .write_all_expecting("note.txt", b"first", Some(seen))
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("已保存为"));
+    assert_eq!(first.read_all("note.txt").await.unwrap(), b"second");
+    assert_eq!(
+        first.read_all("note (conflict).txt").await.unwrap(),
+        b"first"
+    );
+
+    handle.abort();
+    let _ = fs::remove_dir_all(root);
+}
+
+#[tokio::test]
 async fn wan_invite_list_read_write() {
     let root = temp_dir("wan");
     fs::write(root.join("hello.txt"), b"hello wan").unwrap();

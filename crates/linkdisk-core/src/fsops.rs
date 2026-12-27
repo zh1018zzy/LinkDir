@@ -409,6 +409,7 @@ fn entry_from_path(root: &Path, path: &Path, name: String) -> Result<DirEntry> {
         is_dir: meta.is_dir(),
         size: if meta.is_dir() { 0 } else { meta.len() },
         modified_unix_ms,
+        generation: 0,
     })
 }
 

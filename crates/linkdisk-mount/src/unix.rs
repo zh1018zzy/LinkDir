@@ -5,6 +5,7 @@
 
 use std::collections::HashMap;
 use std::ffi::OsStr;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, UNIX_EPOCH};
 
@@ -141,10 +142,17 @@ impl InodeTable {
     }
 }
 
+struct OpenFile {
+    remote_handle: u64,
+    write: bool,
+}
+
 struct RemoteFs {
     share: Arc<RemoteShare>,
     runtime: Handle,
     inodes: Mutex<InodeTable>,
+    handles: Mutex<HashMap<u64, OpenFile>>,
+    next_fh: AtomicU64,
 }
 
 impl RemoteFs {
@@ -153,6 +161,8 @@ impl RemoteFs {
             share,
             runtime: fs_runtime_handle(),
             inodes: Mutex::new(InodeTable::new()),
+            handles: Mutex::new(HashMap::new()),
+            next_fh: AtomicU64::new(1),
         }
     }
 
@@ -192,6 +202,22 @@ impl RemoteFs {
 
     fn intern(&self, path: String) -> u64 {
         self.inodes.lock().expect("inode mutex").intern(path)
+    }
+
+    fn remember_handle(&self, remote_handle: u64, write: bool) -> FileHandle {
+        let fh = self.next_fh.fetch_add(1, Ordering::Relaxed);
+        self.handles.lock().expect("handle mutex").insert(
+            fh,
+            OpenFile {
+                remote_handle,
+                write,
+            },
+        );
+        FileHandle(fh)
+    }
+
+    fn take_handle(&self, fh: FileHandle) -> Option<OpenFile> {
+        self.handles.lock().expect("handle mutex").remove(&fh.0)
     }
 
     fn attr_for(&self, req: &Request, ino: u64, entry: &DirEntry) -> FileAttr {
@@ -340,12 +366,23 @@ impl Filesystem for RemoteFs {
     fn open(
         &self,
         _req: &Request,
-        _ino: INodeNo,
-        _flags: fuser::OpenFlags,
+        ino: INodeNo,
+        flags: fuser::OpenFlags,
         _kill: bool,
         reply: ReplyOpen,
     ) {
-        reply.opened(FileHandle(0), FopenFlags::empty());
+        let path = match self.path_of(ino) {
+            Ok(path) => path,
+            Err(err) => {
+                reply.error(err);
+                return;
+            }
+        };
+        let write = wants_write(flags);
+        match self.block_on(self.share.open(&path, write)) {
+            Ok(handle) => reply.opened(self.remember_handle(handle, write), FopenFlags::empty()),
+            Err(err) => reply.error(err),
+        }
     }
 
     fn opendir(&self, _req: &Request, _ino: INodeNo, _flags: fuser::OpenFlags, reply: ReplyOpen) {
@@ -422,17 +459,23 @@ impl Filesystem for RemoteFs {
             }
         };
         match self.block_on(self.share.create_file(&path)) {
-            Ok(()) => match self.block_on(self.share.stat(&path)) {
-                Ok(entry) => {
-                    let ino = self.intern(path);
-                    reply.created(
-                        &TTL,
-                        &self.attr_for(req, ino, &entry),
-                        GENERATION,
-                        FileHandle(0),
-                        FopenFlags::empty(),
-                    );
-                }
+            Ok(()) => match self.block_on(self.share.open(&path, true)) {
+                Ok(handle) => match self.block_on(self.share.stat(&path)) {
+                    Ok(entry) => {
+                        let ino = self.intern(path);
+                        reply.created(
+                            &TTL,
+                            &self.attr_for(req, ino, &entry),
+                            GENERATION,
+                            self.remember_handle(handle, true),
+                            FopenFlags::empty(),
+                        );
+                    }
+                    Err(err) => {
+                        let _ = self.block_on(self.share.close(handle, true));
+                        reply.error(err);
+                    }
+                },
                 Err(err) => reply.error(err),
             },
             Err(err) => reply.error(err),
@@ -507,12 +550,15 @@ impl Filesystem for RemoteFs {
         &self,
         _req: &Request,
         _ino: INodeNo,
-        _fh: FileHandle,
+        fh: FileHandle,
         _flags: fuser::OpenFlags,
         _lock_owner: Option<fuser::LockOwner>,
         _flush: bool,
         reply: ReplyEmpty,
     ) {
+        if let Some(opened) = self.take_handle(fh) {
+            let _ = self.block_on(self.share.close(opened.remote_handle, opened.write));
+        }
         reply.ok();
     }
 
@@ -619,6 +665,12 @@ fn to_errno(err: CoreError) -> Errno {
         ErrorCode::NotADirectory => libc::ENOTDIR,
         ErrorCode::Unauthorized => libc::EACCES,
         ErrorCode::InvalidPath | ErrorCode::InvalidRequest => libc::EINVAL,
+        ErrorCode::Locked => libc::EBUSY,
+        ErrorCode::Conflict => libc::ESTALE,
         ErrorCode::UnsupportedVersion | ErrorCode::Io => libc::EIO,
     })
+}
+
+fn wants_write(flags: fuser::OpenFlags) -> bool {
+    !matches!(flags.acc_mode(), fuser::OpenAccMode::O_RDONLY)
 }

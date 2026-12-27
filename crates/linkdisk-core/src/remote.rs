@@ -1,5 +1,8 @@
 use std::future::Future;
 use std::pin::Pin;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
+use std::time::Duration;
 
 use linkdisk_proto::{DirEntry, TrashEntry, DEFAULT_CHUNK_SIZE};
 use tokio::sync::Mutex;
@@ -7,31 +10,49 @@ use tokio::sync::Mutex;
 use crate::client::Client;
 use crate::error::{CoreError, Result};
 use crate::invite::Invite;
+use crate::lease::generate_client_id;
 
 type ClientOp<'a, T> = Pin<Box<dyn Future<Output = Result<T>> + Send + 'a>>;
 
 /// 挂载端使用的远程共享句柄。内部维护少量连接，避免资源管理器并发访问时互相堵住。
 pub struct RemoteShare {
+    inner: Arc<RemoteInner>,
+    pub share_name: String,
+}
+
+struct RemoteInner {
     invite: Invite,
     idle: Mutex<Vec<Client>>,
-    pub share_name: String,
+    client_id: String,
+    lease_ttl_ms: u64,
+    open_writes: AtomicUsize,
 }
 
 impl RemoteShare {
     pub async fn connect(invite: Invite, pool_size: usize) -> Result<Self> {
         let pool_size = pool_size.max(1);
+        let client_id = generate_client_id();
         let mut idle = Vec::with_capacity(pool_size);
         let mut share_name = String::new();
+        let mut lease_ttl_ms = 30_000;
         for _ in 0..pool_size {
-            let client = Client::connect(&invite).await?;
+            let client = Client::connect_with_id(&invite, &client_id).await?;
             share_name = client.share_name.clone();
+            lease_ttl_ms = client.lease_ttl_ms;
             idle.push(client);
         }
-        Ok(Self {
-            invite,
-            idle: Mutex::new(idle),
+        let share = Self {
+            inner: Arc::new(RemoteInner {
+                invite,
+                idle: Mutex::new(idle),
+                client_id,
+                lease_ttl_ms,
+                open_writes: AtomicUsize::new(0),
+            }),
             share_name,
-        })
+        };
+        share.spawn_heartbeat();
+        Ok(share)
     }
 
     pub async fn list(&self, path: &str) -> Result<Vec<DirEntry>> {
@@ -52,6 +73,30 @@ impl RemoteShare {
         .await
     }
 
+    pub async fn open(&self, path: &str, write: bool) -> Result<u64> {
+        let path = path.to_string();
+        let handle = self
+            .with_client(move |client| {
+                let path = path.clone();
+                Box::pin(async move { client.open_file(&path, write).await })
+            })
+            .await?;
+        if write {
+            self.inner.open_writes.fetch_add(1, Ordering::SeqCst);
+        }
+        Ok(handle)
+    }
+
+    pub async fn close(&self, handle: u64, write: bool) -> Result<()> {
+        let result = self
+            .with_client(move |client| Box::pin(async move { client.close_file(handle).await }))
+            .await;
+        if write {
+            self.inner.open_writes.fetch_sub(1, Ordering::SeqCst);
+        }
+        result
+    }
+
     pub async fn read_at(&self, path: &str, offset: u64, len: u32) -> Result<Vec<u8>> {
         let path = path.to_string();
         self.with_client(move |client| {
@@ -68,6 +113,31 @@ impl RemoteShare {
             let path = path.clone();
             let data = data.clone();
             Box::pin(async move { write_at_client(client, &path, offset, &data).await })
+        })
+        .await
+    }
+
+    /// 整文件写回。手机端和一次性上传走这条路径，写完立即释放租约。
+    pub async fn put_bytes(&self, path: &str, data: &[u8]) -> Result<()> {
+        self.put_bytes_expecting(path, data, None).await
+    }
+
+    pub async fn put_bytes_expecting(
+        &self,
+        path: &str,
+        data: &[u8],
+        expected_generation: Option<u64>,
+    ) -> Result<()> {
+        let path = path.to_string();
+        let data = data.to_vec();
+        self.with_client(move |client| {
+            let path = path.clone();
+            let data = data.clone();
+            Box::pin(async move {
+                client
+                    .write_all_expecting(&path, &data, expected_generation)
+                    .await
+            })
         })
         .await
     }
@@ -138,6 +208,23 @@ impl RemoteShare {
             .await
     }
 
+    fn spawn_heartbeat(&self) {
+        let inner = Arc::downgrade(&self.inner);
+        let interval = Duration::from_millis((self.inner.lease_ttl_ms / 3).max(1_000));
+        tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(interval).await;
+                let Some(inner) = inner.upgrade() else {
+                    break;
+                };
+                if inner.open_writes.load(Ordering::SeqCst) == 0 {
+                    continue;
+                }
+                let _ = renew_with_inner(&inner).await;
+            }
+        });
+    }
+
     /// 取出一条连接执行操作。连接已断开时丢掉它并重连一次，避免把坏连接放回池里。
     async fn with_client<T, F>(&self, mut op: F) -> Result<T>
     where
@@ -151,7 +238,8 @@ impl RemoteShare {
             }
             Err(err) if is_connection_error(&err) => {
                 drop(client);
-                let mut client = Client::connect(&self.invite).await?;
+                let mut client =
+                    Client::connect_with_id(&self.inner.invite, &self.inner.client_id).await?;
                 match op(&mut client).await {
                     Ok(value) => {
                         self.checkin(client).await;
@@ -173,15 +261,28 @@ impl RemoteShare {
     }
 
     async fn checkout(&self) -> Result<Client> {
-        if let Some(client) = self.idle.lock().await.pop() {
+        if let Some(client) = self.inner.idle.lock().await.pop() {
             return Ok(client);
         }
-        Client::connect(&self.invite).await
+        Client::connect_with_id(&self.inner.invite, &self.inner.client_id).await
     }
 
     async fn checkin(&self, client: Client) {
-        self.idle.lock().await.push(client);
+        self.inner.idle.lock().await.push(client);
     }
+}
+
+async fn renew_with_inner(inner: &RemoteInner) -> Result<()> {
+    let mut client = if let Some(client) = inner.idle.lock().await.pop() {
+        client
+    } else {
+        Client::connect_with_id(&inner.invite, &inner.client_id).await?
+    };
+    let result = client.renew_leases().await;
+    if result.is_ok() || !matches!(result, Err(ref err) if is_connection_error(err)) {
+        inner.idle.lock().await.push(client);
+    }
+    result
 }
 
 /// 网络层失败才重连。业务错误例如文件不存在，连接本身仍然可用。

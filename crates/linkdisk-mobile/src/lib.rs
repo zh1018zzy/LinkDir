@@ -1,9 +1,10 @@
 //! 手机访问端会话。界面和系统文件扩展共用这一份连接。
 
+use std::collections::HashMap;
 use std::ffi::{CStr, CString};
 use std::os::raw::{c_char, c_int};
 use std::path::PathBuf;
-use std::sync::{Mutex, OnceLock};
+use std::sync::{LazyLock, Mutex, OnceLock};
 
 use linkdisk_core::{Invite, RemoteShare};
 use linkdisk_proto::DirEntry;
@@ -11,12 +12,15 @@ use serde::Serialize;
 use tokio::runtime::Runtime;
 
 static RUNTIME: OnceLock<Runtime> = OnceLock::new();
-static STATE: Mutex<State> = Mutex::new(State {
-    storage_dir: None,
-    share: None,
-    invite: String::new(),
-    share_name: String::new(),
-    last_error: String::new(),
+static STATE: LazyLock<Mutex<State>> = LazyLock::new(|| {
+    Mutex::new(State {
+        storage_dir: None,
+        share: None,
+        invite: String::new(),
+        share_name: String::new(),
+        last_error: String::new(),
+        seen_generation: HashMap::new(),
+    })
 });
 
 struct State {
@@ -25,6 +29,7 @@ struct State {
     invite: String,
     share_name: String,
     last_error: String,
+    seen_generation: HashMap<String, u64>,
 }
 
 #[derive(Serialize)]
@@ -71,6 +76,7 @@ pub fn connect(raw: &str) -> Result<ClientStatus, String> {
     state.invite = raw.to_string();
     state.share_name = share_name.clone();
     state.last_error.clear();
+    state.seen_generation.clear();
     Ok(ClientStatus {
         active: true,
         share_name,
@@ -105,6 +111,7 @@ pub fn disconnect() {
     state.share = None;
     state.invite.clear();
     state.share_name.clear();
+    state.seen_generation.clear();
 }
 
 pub fn status() -> ClientStatus {
@@ -117,19 +124,40 @@ pub fn status() -> ClientStatus {
 }
 
 pub fn list(path: &str) -> Result<Vec<DirEntry>, String> {
-    let state = STATE.lock().expect("手机会话锁");
-    let share = state.share.as_ref().ok_or("client_not_connected")?;
-    runtime()
-        .block_on(share.list(path))
-        .map_err(|err| err.to_string())
+    let entries = {
+        let state = STATE.lock().expect("手机会话锁");
+        let share = state.share.as_ref().ok_or("client_not_connected")?;
+        runtime()
+            .block_on(share.list(path))
+            .map_err(|err| err.to_string())?
+    };
+    let mut state = STATE.lock().expect("手机会话锁");
+    for entry in &entries {
+        if !entry.is_dir {
+            state
+                .seen_generation
+                .insert(entry.path.clone(), entry.generation);
+        }
+    }
+    Ok(entries)
 }
 
 pub fn stat(path: &str) -> Result<DirEntry, String> {
-    let state = STATE.lock().expect("手机会话锁");
-    let share = state.share.as_ref().ok_or("client_not_connected")?;
-    runtime()
-        .block_on(share.stat(path))
-        .map_err(|err| err.to_string())
+    let entry = {
+        let state = STATE.lock().expect("手机会话锁");
+        let share = state.share.as_ref().ok_or("client_not_connected")?;
+        runtime()
+            .block_on(share.stat(path))
+            .map_err(|err| err.to_string())?
+    };
+    if !entry.is_dir {
+        STATE
+            .lock()
+            .expect("手机会话锁")
+            .seen_generation
+            .insert(entry.path.clone(), entry.generation);
+    }
+    Ok(entry)
 }
 
 pub fn mkdir(path: &str) -> Result<(), String> {
@@ -162,46 +190,63 @@ pub fn write_from(local: &str, remote: &str) -> Result<(), String> {
 }
 
 fn read_all(remote: &str) -> Result<Vec<u8>, String> {
-    let state = STATE.lock().expect("手机会话锁");
-    let share = state.share.as_ref().ok_or("client_not_connected")?;
-    runtime()
-        .block_on(async {
-            let stat = share.stat(remote).await?;
-            if stat.is_dir {
-                return Err(linkdisk_core::CoreError::Other("is_directory".into()));
-            }
-            let mut out = Vec::new();
-            let mut offset = 0u64;
-            while offset < stat.size || (stat.size == 0 && offset == 0) {
-                if stat.size == 0 {
-                    break;
+    let (bytes, generation) = {
+        let state = STATE.lock().expect("手机会话锁");
+        let share = state.share.as_ref().ok_or("client_not_connected")?;
+        runtime()
+            .block_on(async {
+                let stat = share.stat(remote).await?;
+                if stat.is_dir {
+                    return Err(linkdisk_core::CoreError::Other("is_directory".into()));
                 }
-                let len = (stat.size - offset).min(1024 * 1024) as u32;
-                let chunk = share.read_at(remote, offset, len).await?;
-                if chunk.is_empty() {
-                    break;
+                let mut out = Vec::new();
+                let mut offset = 0u64;
+                while offset < stat.size || (stat.size == 0 && offset == 0) {
+                    if stat.size == 0 {
+                        break;
+                    }
+                    let len = (stat.size - offset).min(1024 * 1024) as u32;
+                    let chunk = share.read_at(remote, offset, len).await?;
+                    if chunk.is_empty() {
+                        break;
+                    }
+                    offset += chunk.len() as u64;
+                    out.extend_from_slice(&chunk);
                 }
-                offset += chunk.len() as u64;
-                out.extend_from_slice(&chunk);
-            }
-            Ok(out)
-        })
-        .map_err(|err| err.to_string())
+                Ok((out, stat.generation))
+            })
+            .map_err(|err| err.to_string())?
+    };
+    STATE
+        .lock()
+        .expect("手机会话锁")
+        .seen_generation
+        .insert(remote.to_string(), generation);
+    Ok(bytes)
 }
 
 fn write_all(remote: &str, bytes: &[u8]) -> Result<(), String> {
-    let state = STATE.lock().expect("手机会话锁");
-    let share = state.share.as_ref().ok_or("client_not_connected")?;
-    runtime()
-        .block_on(async {
-            share.create_file(remote).await.ok();
-            share.truncate(remote, 0).await?;
-            if !bytes.is_empty() {
-                share.write_at(remote, 0, bytes).await?;
-            }
-            Ok(())
-        })
-        .map_err(|err: linkdisk_core::CoreError| err.to_string())
+    let expected = STATE
+        .lock()
+        .expect("手机会话锁")
+        .seen_generation
+        .get(remote)
+        .copied();
+    {
+        let state = STATE.lock().expect("手机会话锁");
+        let share = state.share.as_ref().ok_or("client_not_connected")?;
+        runtime()
+            .block_on(async { share.put_bytes_expecting(remote, bytes, expected).await })
+            .map_err(|err: linkdisk_core::CoreError| err.to_string())?;
+    }
+    if let Ok(entry) = stat(remote) {
+        STATE
+            .lock()
+            .expect("手机会话锁")
+            .seen_generation
+            .insert(remote.to_string(), entry.generation);
+    }
+    Ok(())
 }
 
 fn list_json(path: &str) -> Result<String, String> {

@@ -1,15 +1,16 @@
 use std::path::Path;
 
 use linkdisk_proto::{
-    read_frame, write_frame, DirEntry, Envelope, Message, TrashEntry, DEFAULT_CHUNK_SIZE,
-    PROTOCOL_VERSION,
+    read_frame, write_frame, DirEntry, Envelope, ErrorCode, Message, TrashEntry, DEFAULT_CHUNK_SIZE,
+    DEFAULT_LEASE_TTL_MS, PROTOCOL_VERSION,
 };
 use tokio::fs::File;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::AsyncWriteExt;
 use tokio::net::TcpStream;
 
 use crate::error::{CoreError, Result};
 use crate::invite::{Invite, InviteTarget};
+use crate::lease::generate_client_id;
 use crate::tls::connect_tls;
 use crate::transport::SessionStream;
 use crate::wan::connect_wan;
@@ -19,10 +20,17 @@ pub struct Client {
     stream: SessionStream,
     next_id: u64,
     pub share_name: String,
+    pub client_id: String,
+    pub lease_ttl_ms: u64,
 }
 
 impl Client {
     pub async fn connect(invite: &Invite) -> Result<Self> {
+        Self::connect_with_id(invite, &generate_client_id()).await
+    }
+
+    /// 使用指定客户端编号连接。同一挂载的多条连接必须共用同一个编号。
+    pub async fn connect_with_id(invite: &Invite, client_id: &str) -> Result<Self> {
         let mut stream = match &invite.target {
             InviteTarget::Tcp { addr, fingerprint } => {
                 let tcp = TcpStream::connect(addr).await?;
@@ -38,6 +46,7 @@ impl Client {
                 body: Message::Hello {
                     version: PROTOCOL_VERSION,
                     token: invite.token.clone(),
+                    client_id: client_id.to_string(),
                 },
             },
             &[],
@@ -45,10 +54,20 @@ impl Client {
         .await?;
         let (reply, _) = read_frame(&mut stream).await?;
         match reply.body {
-            Message::HelloOk { share_name, .. } => Ok(Self {
+            Message::HelloOk {
+                share_name,
+                lease_ttl_ms,
+                ..
+            } => Ok(Self {
                 stream,
                 next_id: 2,
                 share_name,
+                client_id: client_id.to_string(),
+                lease_ttl_ms: if lease_ttl_ms == 0 {
+                    DEFAULT_LEASE_TTL_MS
+                } else {
+                    lease_ttl_ms
+                },
             }),
             Message::Err { code, message } => Err(CoreError::protocol(code, message)),
             other => Err(CoreError::Other(format!("握手响应异常: {other:?}"))),
@@ -122,6 +141,77 @@ impl Client {
     }
 
     pub async fn write_all(&mut self, path: &str, data: &[u8]) -> Result<()> {
+        self.write_all_expecting(path, data, None).await
+    }
+
+    /// 按打开或下载时看到的版本写回。版本对不上时保留冲突副本。
+    pub async fn write_all_expecting(
+        &mut self,
+        path: &str,
+        data: &[u8],
+        expected_generation: Option<u64>,
+    ) -> Result<()> {
+        match self.write_all_strict(path, data, expected_generation).await {
+            Ok(()) => Ok(()),
+            Err(err) if is_conflict_or_lock(&err) => {
+                let copy = self.save_conflict_copy(path, data).await?;
+                Err(CoreError::protocol(
+                    err.code(),
+                    format!("{}，已保存为 {copy}", err),
+                ))
+            }
+            Err(err) => Err(err),
+        }
+    }
+
+    async fn write_all_strict(
+        &mut self,
+        path: &str,
+        data: &[u8],
+        expected_generation: Option<u64>,
+    ) -> Result<()> {
+        let expected = match self.stat(path).await {
+            Ok(entry) if entry.is_dir => {
+                return Err(CoreError::protocol(
+                    ErrorCode::IsADirectory,
+                    "不能写入目录",
+                ));
+            }
+            Ok(entry) => expected_generation.or(Some(entry.generation)),
+            Err(err) if err.code() == ErrorCode::NotFound => {
+                self.create_file(path).await?;
+                Some(self.stat(path).await?.generation)
+            }
+            Err(err) => return Err(err),
+        };
+        let handle = self.open_file_expecting(path, true, expected).await?;
+        let result = self.write_all_locked(path, data).await;
+        let close_result = self.close_file(handle).await;
+        result?;
+        close_result
+    }
+
+    async fn save_conflict_copy(&mut self, path: &str, data: &[u8]) -> Result<String> {
+        let copy = self.unique_conflict_path(path).await?;
+        self.write_all_strict(&copy, data, None).await?;
+        Ok(copy)
+    }
+
+    async fn unique_conflict_path(&mut self, path: &str) -> Result<String> {
+        let mut taken = Vec::new();
+        loop {
+            let candidate = crate::version::conflict_copy_path(path, |name| {
+                taken.iter().any(|item| item == name)
+            });
+            match self.stat(&candidate).await {
+                Err(err) if err.code() == ErrorCode::NotFound => return Ok(candidate),
+                Ok(_) => taken.push(candidate),
+                Err(err) => return Err(err),
+            }
+        }
+    }
+
+    async fn write_all_locked(&mut self, path: &str, data: &[u8]) -> Result<()> {
         if data.is_empty() {
             self.write_range(path, 0, true, &[]).await?;
             return Ok(());
@@ -134,6 +224,40 @@ impl Client {
             offset += chunk.len() as u64;
         }
         Ok(())
+    }
+
+    pub async fn open_file(&mut self, path: &str, write: bool) -> Result<u64> {
+        self.open_file_expecting(path, write, None).await
+    }
+
+    pub async fn open_file_expecting(
+        &mut self,
+        path: &str,
+        write: bool,
+        expected_generation: Option<u64>,
+    ) -> Result<u64> {
+        match self
+            .request(
+                Message::Open {
+                    path: path.to_string(),
+                    write,
+                    expected_generation,
+                },
+                &[],
+            )
+            .await?
+        {
+            (Message::OpenOk { handle }, _) => Ok(handle),
+            other => unexpected(other.0),
+        }
+    }
+
+    pub async fn close_file(&mut self, handle: u64) -> Result<()> {
+        self.expect_ok(Message::Close { handle }).await
+    }
+
+    pub async fn renew_leases(&mut self) -> Result<()> {
+        self.expect_ok(Message::Renew).await
     }
 
     pub async fn write_range(
@@ -238,24 +362,9 @@ impl Client {
     }
 
     pub async fn upload_from(&mut self, local: &Path, remote: &str) -> Result<u64> {
-        let mut file = File::open(local).await?;
-        let mut buf = vec![0u8; DEFAULT_CHUNK_SIZE as usize];
-        let mut offset = 0u64;
-        let mut first = true;
-        loop {
-            let read = file.read(&mut buf).await?;
-            if read == 0 {
-                if first {
-                    self.write_range(remote, 0, true, &[]).await?;
-                }
-                break;
-            }
-            self.write_range(remote, offset, first, &buf[..read])
-                .await?;
-            first = false;
-            offset += read as u64;
-        }
-        Ok(offset)
+        let data = tokio::fs::read(local).await?;
+        self.write_all(remote, &data).await?;
+        Ok(data.len() as u64)
     }
 
     async fn expect_ok(&mut self, body: Message) -> Result<()> {
@@ -282,4 +391,8 @@ impl Client {
 
 fn unexpected<T>(body: Message) -> Result<T> {
     Err(CoreError::Other(format!("未预期的响应: {body:?}")))
+}
+
+fn is_conflict_or_lock(err: &CoreError) -> bool {
+    matches!(err.code(), ErrorCode::Locked | ErrorCode::Conflict)
 }

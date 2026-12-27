@@ -6,6 +6,8 @@ use crate::error::{CoreError, Result};
 
 /// 回收站目录名。列目录时对客户端隐藏。
 pub const TRASH_DIR_NAME: &str = ".linkdisk-trash";
+/// 共享端内部元数据目录，保存文件版本，不对客户端展示。
+pub const META_DIR_NAME: &str = ".linkdisk-meta";
 
 /// 把客户端路径规范成相对路径，拒绝逃出共享根目录。
 pub fn normalize_rel_path(input: &str) -> Result<String> {
@@ -37,6 +39,12 @@ pub fn normalize_rel_path(input: &str) -> Result<String> {
             return Err(CoreError::protocol(
                 ErrorCode::InvalidPath,
                 "不能直接访问回收站目录",
+            ));
+        }
+        if part == META_DIR_NAME {
+            return Err(CoreError::protocol(
+                ErrorCode::InvalidPath,
+                "不能直接访问内部元数据目录",
             ));
         }
         if part.contains('\0') {
@@ -134,7 +142,7 @@ pub fn to_rel_path(root: &Path, full: &Path) -> Result<String> {
 }
 
 pub fn is_hidden_name(name: &str) -> bool {
-    name == TRASH_DIR_NAME
+    name == TRASH_DIR_NAME || name == META_DIR_NAME
 }
 
 #[cfg(test)]
