@@ -65,6 +65,9 @@ struct AppStatus {
     mount_hint: String,
     uses_drive_letters: bool,
     default_mountpoint: String,
+    mobile: bool,
+    client_active: bool,
+    client_share_name: Option<String>,
 }
 
 #[tauri::command]
@@ -101,6 +104,12 @@ async fn get_status(state: tauri::State<'_, AppState>) -> Result<AppStatus, Stri
         mount_hint,
         uses_drive_letters: cfg!(windows),
         default_mountpoint: default_mountpoint(),
+        mobile: is_mobile(),
+        client_active: linkdisk_mobile::status().active,
+        client_share_name: {
+            let name = linkdisk_mobile::status().share_name;
+            if name.is_empty() { None } else { Some(name) }
+        },
     })
 }
 
@@ -229,6 +238,101 @@ async fn unmount_drive(state: tauri::State<'_, AppState>) -> Result<AppStatus, S
 }
 
 #[tauri::command]
+async fn connect_client(invite: String) -> Result<ClientView, String> {
+    let invite = invite.trim().to_string();
+    if invite.is_empty() {
+        return Err("need_invite".into());
+    }
+    let status = tokio::task::spawn_blocking(move || linkdisk_mobile::connect(&invite))
+        .await
+        .map_err(|err| format!("connect_failed:{err}"))??;
+    Ok(ClientView::from(status))
+}
+
+#[tauri::command]
+fn disconnect_client() -> ClientView {
+    linkdisk_mobile::disconnect();
+    ClientView::from(linkdisk_mobile::status())
+}
+
+#[tauri::command]
+async fn list_remote(path: String) -> Result<Vec<RemoteEntry>, String> {
+    let entries = tokio::task::spawn_blocking(move || linkdisk_mobile::list(&path))
+        .await
+        .map_err(|err| format!("list_failed:{err}"))??;
+    Ok(entries
+        .into_iter()
+        .map(|entry| RemoteEntry {
+            name: entry.name,
+            path: entry.path,
+            is_dir: entry.is_dir,
+            size: entry.size,
+        })
+        .collect())
+}
+
+#[tauri::command]
+async fn open_remote_file(path: String) -> Result<String, String> {
+    let local = cache_file_for(&path);
+    let remote = path.clone();
+    let local_for_task = local.clone();
+    tokio::task::spawn_blocking(move || linkdisk_mobile::read_to(&remote, &local_for_task))
+        .await
+        .map_err(|err| format!("read_failed:{err}"))??;
+    open_in_file_manager(&local).map_err(|err| format!("open_path_failed:{local}: {err}"))?;
+    Ok(local)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct RemoteEntry {
+    name: String,
+    path: String,
+    is_dir: bool,
+    size: u64,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ClientView {
+    active: bool,
+    share_name: String,
+}
+
+impl From<linkdisk_mobile::ClientStatus> for ClientView {
+    fn from(status: linkdisk_mobile::ClientStatus) -> Self {
+        Self {
+            active: status.active,
+            share_name: status.share_name,
+        }
+    }
+}
+
+fn is_mobile() -> bool {
+    cfg!(any(target_os = "android", target_os = "ios"))
+}
+
+#[cfg(target_os = "ios")]
+fn ios_app_group_dir() -> Option<PathBuf> {
+    extern "C" {
+        fn linkdisk_ios_app_group_path() -> *const std::os::raw::c_char;
+    }
+    let ptr = unsafe { linkdisk_ios_app_group_path() };
+    if ptr.is_null() {
+        return None;
+    }
+    let path = unsafe { std::ffi::CStr::from_ptr(ptr) }.to_str().ok()?;
+    Some(PathBuf::from(path))
+}
+
+fn cache_file_for(remote: &str) -> String {
+    let name = remote.rsplit('/').next().filter(|name| !name.is_empty()).unwrap_or("file");
+    let dir = std::env::temp_dir().join("linkdisk");
+    let _ = std::fs::create_dir_all(&dir);
+    dir.join(name).display().to_string()
+}
+
+#[tauri::command]
 fn set_locale(
     locale: String,
     app: AppHandle,
@@ -341,13 +445,17 @@ fn mount_runtime_status() -> (bool, String) {
             (false, "macfuse_missing".into())
         }
     }
-    #[cfg(all(unix, not(target_os = "macos")))]
+    #[cfg(all(unix, not(any(target_os = "macos", target_os = "android", target_os = "ios"))))]
     {
         if fuse_ready() {
             (true, "fuse_ready".into())
         } else {
             (false, "fuse_missing".into())
         }
+    }
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        (false, "mobile_files".into())
     }
     #[cfg(not(any(windows, unix)))]
     {
@@ -365,7 +473,7 @@ fn winfsp_ready() -> bool {
     .any(|path| std::path::Path::new(path).exists())
 }
 
-#[cfg(unix)]
+#[cfg(all(unix, not(any(target_os = "android", target_os = "ios"))))]
 fn fuse_ready() -> bool {
     #[cfg(target_os = "macos")]
     {
@@ -456,6 +564,7 @@ fn rebuild_tray(app: &AppHandle, locale: &str) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
     let locale = current_locale(app.handle());
     let menu = tray_menu(app.handle(), &locale)?;
@@ -529,17 +638,45 @@ pub fn run() {
             unmount_drive,
             open_drive,
             open_url,
-            set_locale
+            set_locale,
+            connect_client,
+            disconnect_client,
+            list_remote,
+            open_remote_file
         ])
         .setup(|app| {
+            #[cfg(target_os = "android")]
+            {
+                linkdisk_mobile::keep_android_jni();
+                // Application 已经把存储目录设成 filesDir，系统文件入口也读这里。
+                let _ = linkdisk_mobile::restore();
+            }
+            #[cfg(target_os = "ios")]
+            {
+                if let Some(dir) = ios_app_group_dir() {
+                    let _ = std::fs::create_dir_all(&dir);
+                    linkdisk_mobile::set_storage_dir(&dir);
+                    let _ = linkdisk_mobile::restore();
+                }
+            }
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            if let Ok(dir) = app.path().app_data_dir() {
+                let _ = std::fs::create_dir_all(&dir);
+                linkdisk_mobile::set_storage_dir(&dir);
+                let _ = linkdisk_mobile::restore();
+            }
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
             setup_tray(app)?;
             Ok(())
         })
         .on_window_event(|window, event| {
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
             if let WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
                 let _ = window.hide();
             }
+            #[cfg(any(target_os = "android", target_os = "ios"))]
+            let _ = (window, event);
         })
         .build(tauri::generate_context!())
         .expect("启动 LinkDisk 失败")

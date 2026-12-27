@@ -4,6 +4,7 @@ members = [
     "crates/linkdisk-proto",
     "crates/linkdisk-core",
     "crates/linkdisk-mount",
+    "crates/linkdisk-mobile",
     "crates/linkdisk-cli",
     "apps/desktop/src-tauri",
 ]
@@ -29,3 +30,4 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 linkdisk-proto = { path = "crates/linkdisk-proto" }
 linkdisk-core = { path = "crates/linkdisk-core" }
 linkdisk-mount = { path = "crates/linkdisk-mount" }
+linkdisk-mobile = { path = "crates/linkdisk-mobile" }

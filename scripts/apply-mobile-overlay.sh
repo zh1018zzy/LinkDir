@@ -1,0 +1,127 @@
+#!/usr/bin/env bash
+# 在 tauri android/ios init 之后，把系统文件入口接进生成的工程。
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+MOBILE="$ROOT/apps/desktop/src-tauri/mobile"
+ANDROID="$ROOT/apps/desktop/src-tauri/gen/android"
+IOS="$ROOT/apps/desktop/src-tauri/gen/apple"
+
+if [[ -d "$ANDROID/app/src/main" ]]; then
+  DEST="$ANDROID/app/src/main/java/app/linkdisk/desktop"
+  mkdir -p "$DEST"
+  cp "$MOBILE/android/"*.kt "$DEST/"
+  MANIFEST="$ANDROID/app/src/main/AndroidManifest.xml"
+  python3 - "$MANIFEST" <<'PY'
+import pathlib, sys
+path = pathlib.Path(sys.argv[1])
+text = path.read_text(encoding="utf-8")
+if "LinkDiskDocumentsProvider" not in text:
+    provider = """
+        <provider
+            android:name=".LinkDiskDocumentsProvider"
+            android:authorities="app.linkdisk.desktop.documents"
+            android:exported="true"
+            android:grantUriPermissions="true"
+            android:permission="android.permission.MANAGE_DOCUMENTS">
+            <intent-filter>
+                <action android:name="android.content.action.DOCUMENTS_PROVIDER" />
+            </intent-filter>
+        </provider>
+"""
+    text = text.replace("</application>", provider + "\n    </application>", 1)
+if 'android:name=".LinkDiskApp"' not in text:
+    text = text.replace("<application", '<application\n        android:name=".LinkDiskApp"', 1)
+path.write_text(text, encoding="utf-8")
+PY
+  echo "applied Android DocumentsProvider"
+fi
+
+if [[ -d "$IOS" ]]; then
+  DEST="$IOS/LinkDiskFileProvider"
+  mkdir -p "$DEST"
+  cp "$MOBILE/ios/LinkDiskFileProvider.swift" "$DEST/"
+  cp "$MOBILE/ios/Info.plist" "$DEST/"
+  mkdir -p "$IOS/Sources"
+  cp "$MOBILE/ios/LinkDiskAppGroup.swift" "$IOS/Sources/"
+  python3 - "$IOS" <<'PY'
+import pathlib, sys
+root = pathlib.Path(sys.argv[1])
+group = "group.app.linkdisk.desktop"
+entitlements = f"""<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>com.apple.security.application-groups</key>
+  <array>
+    <string>{group}</string>
+  </array>
+</dict>
+</plist>
+"""
+(root / "LinkDiskFileProvider" / "LinkDiskFileProvider.entitlements").write_text(entitlements, encoding="utf-8")
+for path in root.rglob("*.entitlements"):
+    text = path.read_text(encoding="utf-8")
+    if group in text:
+        continue
+    if "</dict>" in text:
+        insert = f"""  <key>com.apple.security.application-groups</key>
+  <array>
+    <string>{group}</string>
+  </array>
+"""
+        path.write_text(text.replace("</dict>", insert + "</dict>", 1), encoding="utf-8")
+
+project = root / "project.yml"
+if project.exists():
+    text = project.read_text(encoding="utf-8")
+    if "LinkDiskFileProvider:" not in text:
+        text += """
+  LinkDiskFileProvider:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: LinkDiskFileProvider
+    info:
+      path: LinkDiskFileProvider/Info.plist
+    entitlements:
+      path: LinkDiskFileProvider/LinkDiskFileProvider.entitlements
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.linkdisk.desktop.fileprovider
+        PRODUCT_NAME: LinkDiskFileProvider
+        INFOPLIST_FILE: LinkDiskFileProvider/Info.plist
+        CODE_SIGN_ENTITLEMENTS: LinkDiskFileProvider/LinkDiskFileProvider.entitlements
+        LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks"
+        LIBRARY_SEARCH_PATHS:
+          - $(inherited)
+          - $(PROJECT_DIR)/Externals/arm64/$(CONFIGURATION)
+          - $(PROJECT_DIR)/Externals/x86_64/$(CONFIGURATION)
+    dependencies:
+      - sdk: FileProvider.framework
+      - sdk: UniformTypeIdentifiers.framework
+      - framework: liblinkdisk_mobile.a
+        embed: false
+"""
+        # 把扩展嵌进主应用。
+        marker = "_iOS:\n"
+        start = text.find(marker)
+        needle = "    dependencies:\n"
+        index = text.find(needle, start if start != -1 else 0)
+        if index != -1 and "target: LinkDiskFileProvider" not in text:
+            insert_at = index + len(needle)
+            text = text[:insert_at] + "      - target: LinkDiskFileProvider\n        embed: true\n" + text[insert_at:]
+        project.write_text(text, encoding="utf-8")
+PY
+  MOBILE_LIB="$ROOT/target/aarch64-apple-ios/release/liblinkdisk_mobile.a"
+  if [[ -f "$MOBILE_LIB" ]]; then
+    for CONFIG in debug release; do
+      mkdir -p "$IOS/Externals/arm64/$CONFIG"
+      cp "$MOBILE_LIB" "$IOS/Externals/arm64/$CONFIG/liblinkdisk_mobile.a"
+    done
+  fi
+  if command -v xcodegen >/dev/null 2>&1 && [[ -f "$IOS/project.yml" ]]; then
+    (cd "$IOS" && xcodegen generate)
+  fi
+  echo "applied iOS File Provider"
+fi

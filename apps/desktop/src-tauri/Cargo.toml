@@ -19,6 +19,7 @@ winfsp = "0.13"
 
 [dependencies]
 linkdisk-core = { path = "../../../crates/linkdisk-core" }
+linkdisk-mobile.workspace = true
 linkdisk-mount = { path = "../../../crates/linkdisk-mount" }
 linkdisk-proto = { path = "../../../crates/linkdisk-proto" }
 serde = { version = "1", features = ["derive"] }

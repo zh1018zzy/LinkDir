@@ -31,6 +31,16 @@ interface AppStatus {
   mountHint: string;
   usesDriveLetters: boolean;
   defaultMountpoint: string;
+  mobile: boolean;
+  clientActive: boolean;
+  clientShareName: string | null;
+}
+
+interface RemoteEntry {
+  name: string;
+  path: string;
+  isDir: boolean;
+  size: number;
 }
 
 type MessageState =
@@ -42,8 +52,15 @@ const state = {
   folder: "",
   invite: "",
   mountpoint: "",
+  remotePath: "",
+  entries: [] as RemoteEntry[],
+  previewConnected: false,
   message: { kind: "none" } as MessageState,
 };
+
+function previewMobile(): boolean {
+  return new URLSearchParams(location.search).has("mobile");
+}
 
 function setMessage(key: string, vars?: Record<string, string | number>, error = false) {
   state.message = { kind: "text", key, vars, error };
@@ -67,6 +84,30 @@ async function refresh(): Promise<AppStatus> {
   return invoke<AppStatus>("get_status");
 }
 
+function previewStatus(): AppStatus {
+  return {
+    share: { active: false, path: null, invites: [] },
+    mount: { active: false, mountpoint: null, shareName: null },
+    drives: [],
+    mountReady: false,
+    mountHint: "mobile_files",
+    usesDriveLetters: false,
+    defaultMountpoint: "",
+    mobile: true,
+    clientActive: state.previewConnected,
+    clientShareName: state.previewConnected ? "预览共享" : null,
+  };
+}
+
+async function currentStatus(): Promise<AppStatus> {
+  try {
+    return await refresh();
+  } catch (error) {
+    if (previewMobile()) return previewStatus();
+    throw error;
+  }
+}
+
 function currentMountpoint(status: AppStatus): string {
   return state.mountpoint || status.defaultMountpoint;
 }
@@ -82,6 +123,10 @@ async function syncBackendLocale() {
 function render(status: AppStatus) {
   const root = document.querySelector<HTMLDivElement>("#app");
   if (!root) return;
+  if (status.mobile || previewMobile()) {
+    renderMobile(status);
+    return;
+  }
 
   const mountpoint = currentMountpoint(status);
   const [primaryInvite, ...otherInvites] = status.share.invites;
@@ -196,6 +241,172 @@ function render(status: AppStatus) {
   `;
 
   bind(status);
+}
+
+function renderMobile(status: AppStatus) {
+  const root = document.querySelector<HTMLDivElement>("#app");
+  if (!root) return;
+  const message = currentMessage();
+  const locale = getLocale();
+  const rows = state.entries
+    .map(
+      (entry) => `
+        <button class="file-row" data-path="${entry.path}" data-dir="${entry.isDir}">
+          <strong>${entry.isDir ? "📁" : "📄"} ${entry.name}</strong>
+          <span>${entry.isDir ? "" : entry.size}</span>
+        </button>`,
+    )
+    .join("");
+  root.innerHTML = `
+    <div class="app">
+      <header class="hero">
+        <div>
+          <h1>LinkDisk</h1>
+          <p>${t("mobile.hint")}</p>
+        </div>
+        <div class="hero-side">
+          <label class="lang-switch">
+            <span>${t("lang.label")}</span>
+            <select id="locale-select">
+              <option value="zh-CN" ${locale === "zh-CN" ? "selected" : ""}>${t("lang.zh")}</option>
+              <option value="en" ${locale === "en" ? "selected" : ""}>${t("lang.en")}</option>
+            </select>
+          </label>
+          <div class="badge">${
+            status.clientActive
+              ? t("mobile.connected", { name: status.clientShareName || "" })
+              : t("status.unmounted")
+          }</div>
+        </div>
+      </header>
+      <article class="card">
+        <h2>${t("mobile.title")}</h2>
+        <input id="invite-input" placeholder="${t("mount.invitePlaceholder")}" value="${state.invite}" ${
+          status.clientActive ? "disabled" : ""
+        } />
+        <div class="row">
+          ${
+            status.clientActive
+              ? `<button class="danger" id="disconnect-client">${t("mobile.disconnect")}</button>`
+              : `<button id="connect-client">${t("mobile.connect")}</button>`
+          }
+        </div>
+        <p class="hint">${t("mobile.filesHint")}</p>
+        ${
+          status.clientActive
+            ? `<div class="row">${
+                state.remotePath
+                  ? `<button class="secondary" id="remote-up">${t("mobile.up")}</button>`
+                  : ""
+              }</div>
+               <div class="file-list">${rows || `<p class="hint">${t("mobile.empty")}</p>`}</div>`
+            : ""
+        }
+      </article>
+      <footer class="footer">
+        <span>${translateHint(status.mountHint)}</span>
+        <span class="${message.error ? "error" : "ok"}">${message.text}</span>
+      </footer>
+    </div>
+  `;
+  bindMobile();
+}
+
+function bindMobile() {
+  document.querySelector<HTMLSelectElement>("#locale-select")?.addEventListener("change", async (event) => {
+    const value = (event.target as HTMLSelectElement).value;
+    if (value !== "zh-CN" && value !== "en") return;
+    setLocale(value as Locale);
+    await syncBackendLocale();
+    render(await currentStatus());
+  });
+  const inviteInput = document.querySelector<HTMLInputElement>("#invite-input");
+  inviteInput?.addEventListener("input", () => {
+    state.invite = inviteInput.value;
+  });
+  document.querySelector("#connect-client")?.addEventListener("click", async () => {
+    try {
+      const invite = (inviteInput?.value || state.invite).trim();
+      state.invite = invite;
+      if (!invite) throw new Error("need_invite");
+      if (previewMobile() && !(window as Window & { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__) {
+        state.previewConnected = true;
+        state.remotePath = "";
+        state.entries = [
+          { name: "docs", path: "docs", isDir: true, size: 0 },
+          { name: "readme.txt", path: "readme.txt", isDir: false, size: 12 },
+        ];
+        setMessage("mobile.connected", { name: "预览共享" });
+      } else {
+        const connected = await invoke<{ active: boolean; shareName: string }>("connect_client", {
+          invite,
+        });
+        state.remotePath = "";
+        state.entries = await invoke<RemoteEntry[]>("list_remote", { path: "" });
+        setMessage("mobile.connected", { name: connected.shareName });
+      }
+    } catch (error) {
+      setBackendError(error);
+    }
+    render(await currentStatus());
+  });
+  document.querySelector("#disconnect-client")?.addEventListener("click", async () => {
+    try {
+      if (!(previewMobile() && !(window as Window & { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__)) {
+        await invoke("disconnect_client");
+      }
+      state.previewConnected = false;
+      state.entries = [];
+      state.remotePath = "";
+      setMessage("msg.unmounted");
+    } catch (error) {
+      setBackendError(error);
+    }
+    render(await currentStatus());
+  });
+  document.querySelector("#remote-up")?.addEventListener("click", async () => {
+    const parent = state.remotePath.split("/").slice(0, -1).join("/");
+    await openRemote(parent);
+  });
+  document.querySelectorAll<HTMLButtonElement>(".file-row").forEach((button) => {
+    button.addEventListener("click", async () => {
+      const path = button.dataset.path || "";
+      if (button.dataset.dir === "true") {
+        await openRemote(path);
+        return;
+      }
+      try {
+        if (previewMobile() && !(window as Window & { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__) {
+          setMessage("msg.opened", { mountpoint: path });
+        } else {
+          await invoke("open_remote_file", { path });
+          setMessage("msg.opened", { mountpoint: path });
+        }
+      } catch (error) {
+        setBackendError(error);
+      }
+      render(await currentStatus());
+    });
+  });
+}
+
+async function openRemote(path: string) {
+  try {
+    state.remotePath = path;
+    if (previewMobile() && !(window as Window & { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__) {
+      state.entries = path
+        ? [{ name: "note.txt", path: `${path}/note.txt`, isDir: false, size: 4 }]
+        : [
+            { name: "docs", path: "docs", isDir: true, size: 0 },
+            { name: "readme.txt", path: "readme.txt", isDir: false, size: 12 },
+          ];
+    } else {
+      state.entries = await invoke<RemoteEntry[]>("list_remote", { path });
+    }
+  } catch (error) {
+    setBackendError(error);
+  }
+  render(await currentStatus());
 }
 
 function bind(status: AppStatus) {
@@ -340,8 +551,15 @@ async function boot() {
   try {
     const status = await refresh();
     state.mountpoint = status.defaultMountpoint;
+    if (status.clientActive) {
+      state.entries = await invoke<RemoteEntry[]>("list_remote", { path: state.remotePath });
+    }
     render(status);
   } catch (error) {
+    if (previewMobile()) {
+      render(previewStatus());
+      return;
+    }
     setBackendError(error);
     const root = document.querySelector<HTMLDivElement>("#app");
     if (root) {

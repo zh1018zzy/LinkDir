@@ -12,3 +12,4 @@ Thumbs.db
 /tmp-client
 /.cargo/config.toml
 /dist-artifacts
+apps/desktop/src-tauri/gen

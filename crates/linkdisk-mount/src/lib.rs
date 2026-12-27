@@ -8,7 +8,7 @@ use thiserror::Error;
 #[cfg(windows)]
 mod windows;
 
-#[cfg(unix)]
+#[cfg(all(unix, not(any(target_os = "android", target_os = "ios"))))]
 mod unix;
 
 /// 挂载错误。
@@ -26,7 +26,7 @@ pub struct MountHandle {
     #[cfg(windows)]
     #[allow(dead_code)]
     inner: windows::WindowsMount,
-    #[cfg(unix)]
+    #[cfg(all(unix, not(any(target_os = "android", target_os = "ios"))))]
     #[allow(dead_code)]
     inner: unix::UnixMount,
 }
@@ -52,12 +52,12 @@ pub fn mount_share(share: Arc<RemoteShare>, mountpoint: &str) -> Result<MountHan
         let inner = windows::mount_windows(share, mountpoint)?;
         Ok(MountHandle { inner })
     }
-    #[cfg(unix)]
+    #[cfg(all(unix, not(any(target_os = "android", target_os = "ios"))))]
     {
         let inner = unix::mount_unix(share, mountpoint)?;
         Ok(MountHandle { inner })
     }
-    #[cfg(not(any(windows, unix)))]
+    #[cfg(any(target_os = "android", target_os = "ios"))]
     {
         let _ = (share, mountpoint);
         Err(MountError::Unsupported)

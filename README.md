@@ -17,6 +17,7 @@ Share a folder you can mount anywhere.
 - 另一台机器用邀请码列目录、读文件、写回、建目录、改名、删除
 - `linkdisk mount <邀请码>`：把远程共享挂到本机
 - 桌面客户端：选择文件夹共享、复制邀请码、挂载/卸载；关闭窗口后留在托盘
+- 手机访问端：粘贴邀请码后浏览共享；Android 的“文件”和 iOS 的“文件”App 可以打开这些文件。共享仍放在电脑上
 - 删除进入共享端回收站，可用 `trash` / `restore` / `empty-trash` 查看、还原或清空
 - 路径被限制在共享根目录内，不能用 `..` 逃出共享范围
 - 局域网连接使用 TLS，邀请码里带证书指纹；跨网络连接使用加密通道，中继只能转发密文
@@ -35,6 +36,8 @@ Share a folder you can mount anywhere.
 GitHub Actions 会在 `main` 推送和 Pull Request 上测试，并编译 Windows、Linux、macOS 的命令行程序和桌面安装包。打开仓库的 Actions 页面，进入对应的 CI 运行记录即可下载产物。
 
 打 `v*` 标签后，Release 工作流会再编译一遍，并把安装包发布到 GitHub Releases。也可以在 Actions 里手动运行 Release 工作流，只生成产物、不创建 Release。
+
+手机端是访问端：电脑继续共享，手机粘贴邀请码后浏览文件。Android 通过 DocumentsProvider 出现在系统文件选择器里；iOS 的 File Provider 源码会在 `tauri ios init` 之后复制进工程。在线编译会额外打出 Android APK 和未签名的 iOS 包。真机安装 iOS 包还需要 Apple 开发者签名。
 
 当前在线包未做 Windows / macOS 代码签名。Windows 可能出现 SmartScreen 提示，macOS 需要在“隐私与安全性”里允许打开。
 
