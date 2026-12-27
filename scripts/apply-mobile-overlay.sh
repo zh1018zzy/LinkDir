@@ -114,6 +114,21 @@ if project.exists():
         if index != -1 and "target: LinkDiskFileProvider" not in text:
             insert_at = index + len(needle)
             text = text[:insert_at] + "      - target: LinkDiskFileProvider\n        embed: true\n" + text[insert_at:]
+        # 主应用最终链接 libapp.a 时，Xcode 不会自动带上 Rust 依赖需要的系统库。
+        start = text.find(marker)
+        index = text.find(needle, start if start != -1 else 0)
+        if index != -1:
+            insert_at = index + len(needle)
+            extra = "".join(
+                f"      - sdk: {sdk}\n"
+                for sdk in (
+                    "SystemConfiguration.framework",
+                    "Network.framework",
+                    "Security.framework",
+                    "libresolv.tbd",
+                )
+            )
+            text = text[:insert_at] + extra + text[insert_at:]
         text = __import__("re").sub(
             r"(deploymentTarget:\s*\n\s*iOS:\s*)[0-9.]+",
             r"\g<1>16.0",
