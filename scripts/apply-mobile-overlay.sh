@@ -119,15 +119,26 @@ if project.exists():
         index = text.find(needle, start if start != -1 else 0)
         if index != -1:
             insert_at = index + len(needle)
-            extra = "".join(
-                f"      - sdk: {sdk}\n"
-                for sdk in (
-                    "SystemConfiguration.framework",
-                    "Network.framework",
-                    "Security.framework",
-                    "libresolv.tbd",
-                )
-            )
+            existing = []
+            pos = insert_at
+            while pos < len(text):
+                nl = text.find("\n", pos)
+                line = text[pos:] if nl == -1 else text[pos : nl + 1]
+                if line.startswith("      ") or line.startswith("        "):
+                    existing.append(line)
+                    pos = len(text) if nl == -1 else nl + 1
+                    continue
+                break
+            block = "".join(existing)
+            extra = ""
+            for sdk in (
+                "SystemConfiguration.framework",
+                "Network.framework",
+                "Security.framework",
+                "libresolv.tbd",
+            ):
+                if sdk not in block:
+                    extra += f"      - sdk: {sdk}\n"
             text = text[:insert_at] + extra + text[insert_at:]
         text = __import__("re").sub(
             r"(deploymentTarget:\s*\n\s*iOS:\s*)[0-9.]+",
