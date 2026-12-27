@@ -60,6 +60,13 @@ select {
   justify-items: end;
 }
 
+.badges {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
 .lang-switch {
   display: flex;
   align-items: center;
@@ -130,8 +137,16 @@ select {
 }
 
 .invite-box {
-  min-height: 44px;
-  word-break: break-all;
+  min-height: 40px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.invite-label {
+  color: var(--muted);
+  font-size: 12px;
+  margin-bottom: 4px;
 }
 
 button {
@@ -200,8 +215,9 @@ button:disabled {
   display: grid;
   grid-template-columns: 1fr auto;
   gap: 8px;
-  align-items: start;
+  align-items: center;
   padding: 10px;
+  border-radius: 10px;
   border: 1px solid var(--line);
   background: var(--panel-2);
 }
@@ -218,6 +234,15 @@ button:disabled {
   color: var(--muted);
   font-size: 12px;
   line-height: 1.6;
+}
+
+.legal summary {
+  cursor: pointer;
+  width: fit-content;
+}
+
+.legal p {
+  margin-top: 8px;
 }
 
 .linkish {
@@ -266,7 +291,9 @@ button:disabled {
     display: grid;
   }
 
-  .hero-side {
+  .hero-side,
+  .badges {
     justify-items: start;
+    justify-content: flex-start;
   }
 }

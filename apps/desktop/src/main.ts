@@ -134,18 +134,32 @@ function escapeHtml(value: string): string {
     .replace(/"/g, "&quot;");
 }
 
-function formatDuration(seconds: number): string {
-  if (seconds < 60) return t("share.durationSecs", { count: seconds });
-  const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return t("share.durationMins", { count: minutes });
-  return t("share.durationHours", { count: Math.floor(minutes / 60) });
-}
-
 function sessionKindLabel(kind: string): string {
   if (kind === "mount") return t("share.kindMount");
   if (kind === "cli") return t("share.kindCli");
   if (kind === "mobile") return t("share.kindMobile");
   return t("share.kindUnknown");
+}
+
+function shortInvite(invite: string): string {
+  if (invite.length <= 42) return invite;
+  return `${invite.slice(0, 20)}…${invite.slice(-12)}`;
+}
+
+function inviteLabel(invite: string): string {
+  return invite.startsWith("iroh:") ? t("share.inviteWan") : t("share.inviteLan");
+}
+
+function renderInvite(invite: string): string {
+  const safe = escapeHtml(invite);
+  return `
+        <div class="invite-item">
+          <div>
+            <div class="invite-label">${inviteLabel(invite)}</div>
+            <div class="invite-box" title="${safe}">${escapeHtml(shortInvite(invite))}</div>
+          </div>
+          <button class="secondary" data-copy="${safe}">${t("share.copy")}</button>
+        </div>`;
 }
 
 function renderSessions(sessions: AccessSession[]): string {
@@ -154,34 +168,53 @@ function renderSessions(sessions: AccessSession[]): string {
   }
   const rows = sessions
     .map((session) => {
-      const writes = session.writePaths.length
-        ? escapeHtml(session.writePaths.join(", "))
-        : t("share.none");
-      const locks = session.lockPaths.length
-        ? escapeHtml(session.lockPaths.join(", "))
-        : t("share.none");
+      const details = [
+        `${sessionKindLabel(session.kind)} · ${
+          session.transport === "wan" ? t("share.transportWan") : t("share.transportLan")
+        }`,
+      ];
+      if (session.writePaths.length) {
+        details.push(t("share.writePaths", { paths: escapeHtml(session.writePaths.join("、")) }));
+      }
+      if (session.lockPaths.length) {
+        details.push(t("share.lockPaths", { paths: escapeHtml(session.lockPaths.join("、")) }));
+      }
       return `
         <div class="session-item">
           <div>
             <strong>${escapeHtml(session.name)}</strong>
-            <span class="hint">${sessionKindLabel(session.kind)} · ${
-              session.transport === "wan" ? t("share.transportWan") : t("share.transportLan")
-            }</span>
-            <div class="hint">${t("share.sessionMeta", {
-              connected: formatDuration(session.connectedSecs),
-              idle: formatDuration(session.idleSecs),
-              connections: session.connections,
-            })}</div>
-            <div class="hint">${t("share.writePaths", { paths: writes })}</div>
-            <div class="hint">${t("share.lockPaths", { paths: locks })}</div>
+            <div class="hint">${details.join(" · ")}</div>
           </div>
           <button class="secondary" data-kick="${escapeHtml(session.clientId)}">${t("share.kick")}</button>
         </div>`;
     })
     .join("");
-  return `<div id="share-sessions"><div class="session-list"><h3>${t("share.sessions", {
-    count: sessions.length,
-  })}</h3>${rows}</div></div>`;
+  return `<div id="share-sessions"><div class="session-list"><h3>${t("share.sessions")}</h3>${rows}</div></div>`;
+}
+
+function renderLegal(): string {
+  return `
+      <details class="legal">
+        <summary>${t("legal.summary")}</summary>
+        <p>
+          ${t("legal.before")}
+          <button class="linkish" data-open-url="https://github.com/winfsp/winfsp">WinFsp - Windows File System Proxy, Copyright (C) Bill Zissimopoulos</button>
+          ${t("legal.after")}
+          <button class="linkish" data-open-url="https://github.com/SnowflakePowered/winfsp-rs">winfsp</button>
+          ${t("legal.end")}
+        </p>
+      </details>`;
+}
+
+function renderStatusBadges(status: AppStatus): string {
+  const badges = [];
+  if (status.share.active) badges.push(`<div class="badge">${t("status.sharing")}</div>`);
+  if (status.mount.active) {
+    badges.push(
+      `<div class="badge">${t("status.mounted", { mountpoint: status.mount.mountpoint || "" })}</div>`,
+    );
+  }
+  return badges.join("");
 }
 
 let pollTimer: number | undefined;
@@ -256,11 +289,6 @@ function render(status: AppStatus) {
 
   const mountpoint = currentMountpoint(status);
   const [primaryInvite, ...otherInvites] = status.share.invites;
-  const renderInvite = (invite: string) => `
-        <div class="invite-item">
-          <div class="invite-box">${invite}</div>
-          <button class="secondary" data-copy="${invite}">${t("share.copy")}</button>
-        </div>`;
   const shareInvites = primaryInvite
     ? `${renderInvite(primaryInvite)}${
         otherInvites.length
@@ -279,16 +307,13 @@ function render(status: AppStatus) {
         )
         .join("")}</select>`
     : `<div class="row">
-          <input id="mount-path" placeholder="${t("mount.pathPlaceholder")}" value="${mountpoint}" ${
-            status.mount.active ? "disabled" : ""
-          } />
-          <button class="secondary" id="pick-mount" ${status.mount.active ? "disabled" : ""}>${t(
-            "mount.pickFolder",
-          )}</button>
+          <input id="mount-path" placeholder="${t("mount.pathPlaceholder")}" value="${escapeHtml(mountpoint)}" />
+          <button class="secondary" id="pick-mount">${t("mount.pickFolder")}</button>
         </div>`;
 
   const message = currentMessage();
   const locale = getLocale();
+  const mountHint = status.mountReady ? "" : `<p class="hint">${translateHint(status.mountHint)}</p>`;
 
   root.innerHTML = `
     <div class="app">
@@ -299,57 +324,55 @@ function render(status: AppStatus) {
         </div>
         <div class="hero-side">
           <label class="lang-switch">
-            <span>${t("lang.label")}</span>
-            <select id="locale-select">
+            <select id="locale-select" aria-label="${t("lang.label")}">
               <option value="zh-CN" ${locale === "zh-CN" ? "selected" : ""}>${t("lang.zh")}</option>
               <option value="en" ${locale === "en" ? "selected" : ""}>${t("lang.en")}</option>
             </select>
           </label>
-          <div class="badge">${
-            status.mount.active
-              ? t("status.mounted", { mountpoint: status.mount.mountpoint || "" })
-              : t("status.unmounted")
-          }</div>
+          <div class="badges">${renderStatusBadges(status)}</div>
         </div>
       </header>
 
       <section class="grid">
         <article class="card">
           <h2>${t("share.title")}</h2>
-          <p class="hint">${t("share.hint")}</p>
-          <input id="share-path" placeholder="${t("share.pathPlaceholder")}" value="${state.folder || status.share.path || ""}" ${status.share.active ? "disabled" : ""} />
+          ${status.share.active ? "" : `<p class="hint">${t("share.hint")}</p>`}
+          <input id="share-path" placeholder="${t("share.pathPlaceholder")}" value="${escapeHtml(state.folder || status.share.path || "")}" ${status.share.active ? "disabled" : ""} />
           <div class="row">
-            <button class="secondary" id="pick-folder" ${status.share.active ? "disabled" : ""}>${t(
-              "share.pickFolder",
-            )}</button>
             ${
               status.share.active
                 ? `<button class="danger" id="stop-share">${t("share.stop")}</button>`
-                : `<button id="start-share">${t("share.start")}</button>`
+                : `<button class="secondary" id="pick-folder">${t("share.pickFolder")}</button>
+                   <button id="start-share">${t("share.start")}</button>`
             }
           </div>
-          <div class="invite-list">${shareInvites || `<p class="hint">${t("share.invitesEmpty")}</p>`}</div>
+          ${status.share.active ? `<div class="invite-list">${shareInvites}</div>` : ""}
           ${status.share.active ? renderSessions(status.share.sessions) : ""}
         </article>
 
         <article class="card">
           <h2>${t("mount.title")}</h2>
-          <p class="hint">${status.usesDriveLetters ? t("mount.hintDrive") : t("mount.hintFolder")}</p>
-          <input id="invite-input" placeholder="${t("mount.invitePlaceholder")}" value="${state.invite}" />
-          ${mountTarget}
-          <div class="row">
-            ${
-              status.mount.active
-                ? `<button class="secondary" id="open-drive">${t("mount.open", {
-                    mountpoint: status.mount.mountpoint || "",
-                  })}</button>
-                   <button class="danger" id="unmount-drive">${t("mount.unmount")}</button>`
-                : `<button id="mount-drive">${
-                    status.usesDriveLetters ? t("mount.toDrive") : t("mount.toFolder")
-                  }</button>`
-            }
-          </div>
-          <p class="hint">${translateHint(status.mountHint)}</p>
+          ${
+            status.mount.active
+              ? `<p class="status-line">${t("mount.active", {
+                  mountpoint: status.mount.mountpoint || "",
+                })}${status.mount.shareName ? ` · ${escapeHtml(status.mount.shareName)}` : ""}</p>
+                 <div class="row">
+                   <button class="secondary" id="open-drive">${t("mount.open", {
+                     mountpoint: status.mount.mountpoint || "",
+                   })}</button>
+                   <button class="danger" id="unmount-drive">${t("mount.unmount")}</button>
+                 </div>`
+              : `${status.mountReady ? `<p class="hint">${status.usesDriveLetters ? t("mount.hintDrive") : t("mount.hintFolder")}</p>` : ""}
+                 <input id="invite-input" placeholder="${t("mount.invitePlaceholder")}" value="${escapeHtml(state.invite)}" />
+                 ${mountTarget}
+                 <div class="row">
+                   <button id="mount-drive" ${status.mountReady ? "" : "disabled"}>${
+                     status.usesDriveLetters ? t("mount.toDrive") : t("mount.toFolder")
+                   }</button>
+                 </div>
+                 ${mountHint}`
+          }
         </article>
       </section>
 
@@ -357,13 +380,7 @@ function render(status: AppStatus) {
         <span>${t("footer.tray")}</span>
         <span class="${message.error ? "error" : "ok"}">${message.text}</span>
       </footer>
-      <p class="legal">
-        ${t("legal.before")}
-        <button class="linkish" data-open-url="https://github.com/winfsp/winfsp">WinFsp - Windows File System Proxy, Copyright (C) Bill Zissimopoulos</button>
-        ${t("legal.after")}
-        <button class="linkish" data-open-url="https://github.com/SnowflakePowered/winfsp-rs">winfsp</button>
-        ${t("legal.end")}
-      </p>
+      ${renderLegal()}
     </div>
   `;
 
@@ -394,8 +411,7 @@ function renderMobile(status: AppStatus) {
         </div>
         <div class="hero-side">
           <label class="lang-switch">
-            <span>${t("lang.label")}</span>
-            <select id="locale-select">
+            <select id="locale-select" aria-label="${t("lang.label")}">
               <option value="zh-CN" ${locale === "zh-CN" ? "selected" : ""}>${t("lang.zh")}</option>
               <option value="en" ${locale === "en" ? "selected" : ""}>${t("lang.en")}</option>
             </select>
@@ -403,13 +419,13 @@ function renderMobile(status: AppStatus) {
           <div class="badge">${
             status.clientActive
               ? t("mobile.connected", { name: status.clientShareName || "" })
-              : t("status.unmounted")
+              : t("mobile.disconnected")
           }</div>
         </div>
       </header>
       <article class="card">
         <h2>${t("mobile.title")}</h2>
-        <input id="invite-input" placeholder="${t("mount.invitePlaceholder")}" value="${state.invite}" ${
+        <input id="invite-input" placeholder="${t("mount.invitePlaceholder")}" value="${escapeHtml(state.invite)}" ${
           status.clientActive ? "disabled" : ""
         } />
         <div class="row">
@@ -419,7 +435,7 @@ function renderMobile(status: AppStatus) {
               : `<button id="connect-client">${t("mobile.connect")}</button>`
           }
         </div>
-        <p class="hint">${t("mobile.filesHint")}</p>
+        ${status.clientActive ? `<p class="hint">${t("mobile.filesHint")}</p>` : ""}
         ${
           status.clientActive
             ? `<div class="row">${
@@ -702,11 +718,7 @@ async function boot() {
     if (root) {
       root.innerHTML = `
         <p class="error">${t("boot.failed", { error: translateBackend(String(error)) })}</p>
-        <p class="legal">
-          ${t("legal.before")}
-          WinFsp - Windows File System Proxy, Copyright (C) Bill Zissimopoulos
-          （https://github.com/winfsp/winfsp）${t("legal.after")} winfsp ${t("legal.end")}
-        </p>`;
+        ${renderLegal()}`;
     }
   }
 }

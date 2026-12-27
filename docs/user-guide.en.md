@@ -69,20 +69,20 @@ This is the usual path.
 ### On the sharing computer
 
 1. Open LinkDisk
-2. Under **Share a local folder**, choose the folder
+2. Under **Share a folder**, choose the folder
 3. Click **Start sharing**
-4. Copy an invite code and send it to the other device
+4. Copy the invite under **Send this** and send it to the other device
 
-The first invite is for cross-network use. **Other addresses** contains LAN invites. On the same LAN, pick the address the other computer can actually reach.
+On the same network, open **Other same-network addresses** and pick one the other computer can reach.
 
-After sharing starts, the window lists connected devices: host name, mount / CLI / phone, LAN or WAN, connected time, idle time, and any paths it is writing or locking. **Disconnect** kicks one device. That session must mount or connect again; the same invite still works.
+When someone connects, the window shows the device name and where it connected from. A file being edited is shown. **Disconnect** kicks one device. That device must connect again; the same invite still works.
 
 Closing the window does not stop sharing. The app stays in the tray. Stop sharing from the window or the tray menu. If devices are still connected, the app asks for confirmation first. To quit completely, choose **Quit** in the tray.
 
 ### On the other computer
 
 1. Open LinkDisk
-2. Paste the invite under **Connect to another device**
+2. Paste the invite under **Open another folder**
 3. Choose a mount location:
    - Windows: pick a free drive letter
    - Linux / macOS: pick an empty folder
@@ -232,7 +232,7 @@ Use `127.0.0.1` only for this local test. Do not send that address to another de
 
 | Goal | Desktop app | CLI |
 | --- | --- | --- |
-| See connected devices | The current-access list on the share card | The share terminal refreshes the list; you can also type `sessions` |
+| See who is connected | The **Connected** list on the share card | The share terminal refreshes the list; you can also type `sessions` |
 | Disconnect one device | Click **Disconnect** next to that device | Type `kick <id>` |
 | Stop sharing | Click **Stop sharing**, or use the tray menu; confirm if devices are connected | Press `Ctrl+C` in the share terminal |
 | Unmount | Click **Unmount**, or use the tray menu | Press `Ctrl+C` in the mount terminal |
