@@ -240,9 +240,9 @@ pub fn join_remote(dir: &str, name: &str) -> Result<String, String> {
 pub fn read_to(remote: &str, local: &str) -> Result<(), String> {
     let bytes = read_all(remote)?;
     if let Some(parent) = std::path::Path::new(local).parent() {
-        let _ = std::fs::create_dir_all(parent);
+        std::fs::create_dir_all(parent).map_err(|err| format!("read_failed:{err}"))?;
     }
-    std::fs::write(local, bytes).map_err(|err| err.to_string())
+    std::fs::write(local, bytes).map_err(|err| format!("read_failed:{err}"))
 }
 
 pub fn write_from(local: &str, remote: &str) -> Result<(), String> {
@@ -439,22 +439,33 @@ fn list_json(path: &str) -> Result<String, String> {
     serde_json::to_string(&listed).map_err(|err| err.to_string())
 }
 
+fn local_cache_root() -> PathBuf {
+    STATE
+        .lock()
+        .expect("手机会话锁")
+        .storage_dir
+        .clone()
+        .unwrap_or_else(std::env::temp_dir)
+}
+
 fn cache_path(remote: &str) -> Result<PathBuf, String> {
-    let mut path = std::env::temp_dir().join("linkdisk-open");
+    // Android 上系统临时目录经常不存在，打开用的副本必须落在应用自己的存储里。
+    let root = local_cache_root().join("linkdisk-open");
+    let mut path = root.clone();
     for part in remote.split('/') {
         if part.is_empty() || part == "." || part == ".." {
             return Err("invalid_path".into());
         }
         path.push(part);
     }
-    if path == std::env::temp_dir().join("linkdisk-open") {
+    if path == root {
         return Err("invalid_path".into());
     }
     Ok(path)
 }
 
 fn local_fingerprint(path: &Path) -> Result<(u64, u128), String> {
-    let meta = std::fs::metadata(path).map_err(|err| err.to_string())?;
+    let meta = std::fs::metadata(path).map_err(|err| format!("read_failed:{err}"))?;
     let modified_ms = meta
         .modified()
         .ok()
@@ -838,9 +849,13 @@ mod android {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Mutex;
+
+    static TEST_LOCK: Mutex<()> = Mutex::new(());
 
     #[test]
     fn chunked_upload_keeps_appended_bytes_until_finish() {
+        let _guard = TEST_LOCK.lock().expect("测试锁");
         let dir = std::env::temp_dir().join(format!(
             "linkdisk-upload-test-{}",
             std::time::SystemTime::now()
@@ -856,6 +871,23 @@ mod tests {
         assert_eq!(std::fs::read(&local).unwrap(), b"hello world");
         let finished = upload_finish(&id);
         assert!(finished.is_err());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn open_cache_stays_inside_storage_dir() {
+        let _guard = TEST_LOCK.lock().expect("测试锁");
+        let dir = std::env::temp_dir().join(format!(
+            "linkdisk-open-cache-{}",
+            std::time::SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_millis()
+        ));
+        set_storage_dir(&dir);
+        let path = cache_path("docs/note.txt").unwrap();
+        assert!(path.starts_with(dir.join("linkdisk-open")));
+        assert!(path.ends_with(Path::new("docs").join("note.txt")));
         let _ = std::fs::remove_dir_all(dir);
     }
 }

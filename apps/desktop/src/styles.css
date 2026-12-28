@@ -239,9 +239,15 @@ button:disabled {
 
 .invite-item {
   display: grid;
-  grid-template-columns: 1fr auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   gap: 8px;
   align-items: center;
+}
+
+.invite-item > div,
+.file-open,
+.session-item > div {
+  min-width: 0;
 }
 
 .session-list {
@@ -272,6 +278,38 @@ button:disabled {
   gap: 12px;
   color: var(--muted);
   font-size: 13px;
+}
+
+.status-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(16, 24, 32, 0.42);
+}
+
+.status-toast {
+  width: min(320px, 100%);
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: #1c2c3a;
+  border: 1px solid var(--line);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.4);
+  font-size: 15px;
+  line-height: 1.45;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.status-toast.error {
+  border-color: var(--danger);
+}
+
+.status-toast.ok {
+  border-color: var(--ok);
 }
 
 .legal {
@@ -313,7 +351,7 @@ button:disabled {
 
 .file-row {
   display: grid;
-  grid-template-columns: 1fr auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   gap: 8px;
   align-items: center;
   width: 100%;
@@ -326,8 +364,10 @@ button:disabled {
 
 .file-open {
   display: flex;
+  align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 8px;
+  min-width: 0;
   width: 100%;
   text-align: left;
   background: transparent;
@@ -335,20 +375,29 @@ button:disabled {
   padding: 6px 8px;
 }
 
+.file-open strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .file-open span,
 .file-row span {
   color: var(--muted);
   font-size: 13px;
+  flex: none;
 }
 
 .file-actions {
   display: flex;
+  flex-wrap: nowrap;
   gap: 6px;
-  flex-wrap: wrap;
 }
 
 .file-actions button {
   padding: 8px 10px;
+  white-space: nowrap;
 }
 
 /* 默认窗口约 760px，窄屏断点要低于这个宽度，避免桌面端误切成上下堆叠。 */
@@ -364,8 +413,105 @@ button:disabled {
     justify-items: start;
     justify-content: flex-start;
   }
+}
 
-  .file-row {
-    grid-template-columns: 1fr;
-  }
+#app,
+.app,
+.card,
+.panel,
+.hero,
+.file-list {
+  min-width: 0;
+  max-width: 100%;
+}
+
+img,
+svg,
+input,
+select,
+textarea,
+button {
+  max-width: 100%;
+}
+
+/* 手机按屏幕宽度排，不沿用桌面窗口的疏密度。 */
+body[data-platform="android"],
+body[data-platform="mobile"] {
+  padding: 12px;
+  padding-top: max(12px, env(safe-area-inset-top));
+  padding-right: max(12px, env(safe-area-inset-right));
+  padding-bottom: max(12px, env(safe-area-inset-bottom));
+  padding-left: max(12px, env(safe-area-inset-left));
+}
+
+body[data-platform="android"] .app,
+body[data-platform="mobile"] .app {
+  gap: 10px;
+}
+
+body[data-platform="android"] .hero,
+body[data-platform="mobile"] .hero,
+body[data-platform="android"] .footer,
+body[data-platform="mobile"] .footer {
+  display: grid;
+  grid-template-columns: 1fr;
+  align-items: start;
+}
+
+body[data-platform="android"] .hero-side,
+body[data-platform="mobile"] .hero-side,
+body[data-platform="android"] .badges,
+body[data-platform="mobile"] .badges {
+  justify-items: start;
+  justify-content: flex-start;
+}
+
+body[data-platform="android"] .hero h1,
+body[data-platform="mobile"] .hero h1 {
+  font-size: 22px;
+}
+
+body[data-platform="android"] .card,
+body[data-platform="mobile"] .card {
+  padding: 14px;
+}
+
+body[data-platform="android"] .row,
+body[data-platform="mobile"] .row {
+  width: 100%;
+}
+
+body[data-platform="android"] .row > button,
+body[data-platform="mobile"] .row > button {
+  flex: 1 1 calc(50% - 8px);
+  min-width: 0;
+}
+
+body[data-platform="android"] .session-item,
+body[data-platform="mobile"] .session-item {
+  grid-template-columns: 1fr;
+}
+
+body[data-platform="android"] .file-row,
+body[data-platform="mobile"] .file-row {
+  grid-template-columns: minmax(0, 1fr) auto;
+  padding: 6px;
+}
+
+body[data-platform="android"] .file-actions button,
+body[data-platform="mobile"] .file-actions button {
+  padding: 6px 8px;
+  font-size: 13px;
+  max-width: none;
+}
+
+body[data-platform="android"] .file-open strong,
+body[data-platform="mobile"] .file-open strong,
+body[data-platform="android"] .invite-box,
+body[data-platform="mobile"] .invite-box,
+body[data-platform="android"] .hint,
+body[data-platform="mobile"] .hint,
+body[data-platform="android"] .footer span,
+body[data-platform="mobile"] .footer span {
+  overflow-wrap: anywhere;
 }

@@ -109,12 +109,47 @@ function previewAndroid(): boolean {
   return new URLSearchParams(location.search).has("android");
 }
 
+let toastTimer: number | undefined;
+let toastStamp = "";
+
 function setMessage(key: string, vars?: Record<string, string | number>, error = false) {
   state.message = { kind: "text", key, vars, error };
 }
 
 function setBackendError(error: unknown) {
   state.message = { kind: "backend", raw: String(error), error: true };
+}
+
+function dismissMessage() {
+  if (toastTimer !== undefined) {
+    window.clearTimeout(toastTimer);
+    toastTimer = undefined;
+  }
+  toastStamp = "";
+  state.message = { kind: "none" };
+}
+
+function isStickyMessage(): boolean {
+  if (state.message.kind === "backend") return false;
+  if (state.message.kind !== "text") return false;
+  return state.message.key === "mobile.opening" || state.message.key === "mobile.uploading";
+}
+
+function scheduleToastHide() {
+  if (!isPhoneUi()) return;
+  const stamp = JSON.stringify(state.message);
+  if (stamp === toastStamp) return;
+  toastStamp = stamp;
+  if (toastTimer !== undefined) {
+    window.clearTimeout(toastTimer);
+    toastTimer = undefined;
+  }
+  if (state.message.kind === "none" || isStickyMessage()) return;
+  const delay = currentMessage().error ? 5000 : 3600;
+  toastTimer = window.setTimeout(() => {
+    dismissMessage();
+    void currentStatus().then((status) => render(status));
+  }, delay);
 }
 
 function currentMessage(): { text: string; error: boolean } {
@@ -125,6 +160,28 @@ function currentMessage(): { text: string; error: boolean } {
     return { text: translateBackend(state.message.raw), error: true };
   }
   return { text: "", error: false };
+}
+
+function isPhoneUi(): boolean {
+  const platform = document.body.dataset.platform;
+  return platform === "android" || platform === "mobile";
+}
+
+function renderStatusToast(): string {
+  if (!isPhoneUi()) return "";
+  const message = currentMessage();
+  if (!message.text) return "";
+  return `<div class="status-overlay" data-dismiss-toast><div class="status-toast ${message.error ? "error" : "ok"}" role="status">${escapeHtml(message.text)}</div></div>`;
+}
+
+function paintLiveStatus(text: string) {
+  const toast = document.querySelector(".status-toast");
+  if (toast) {
+    toast.textContent = text;
+    return;
+  }
+  const footer = document.querySelector(".footer span:last-child");
+  if (footer) footer.textContent = text;
 }
 
 async function refresh(): Promise<AppStatus> {
@@ -347,6 +404,10 @@ function render(status: AppStatus) {
   const root = document.querySelector<HTMLDivElement>("#app");
   if (!root) return;
   document.body.dataset.platform = status.android || previewAndroid() ? "android" : status.mobile || previewMobile() ? "mobile" : "desktop";
+  if (document.body.dataset.platform !== "desktop") {
+    fitPhoneViewport();
+    scheduleToastHide();
+  }
   if (status.android || previewAndroid()) {
     renderAndroid(status);
     return;
@@ -539,9 +600,9 @@ function renderAndroid(status: AppStatus) {
           : ""
       }`
     : "";
-  const message = currentMessage();
   const locale = getLocale();
   root.innerHTML = `
+    ${renderStatusToast()}
     <div class="app">
       <header class="hero">
         <div class="brand">
@@ -567,7 +628,6 @@ function renderAndroid(status: AppStatus) {
       </section>
       <footer class="footer">
         <span>${t("android.footer")}</span>
-        <span class="${message.error ? "error" : "ok"}">${message.text}</span>
       </footer>
     </div>
   `;
@@ -579,7 +639,6 @@ function renderAndroid(status: AppStatus) {
 function renderMobile(status: AppStatus) {
   const root = document.querySelector<HTMLDivElement>("#app");
   if (!root) return;
-  const message = currentMessage();
   const locale = getLocale();
   const rows = state.entries
     .map(
@@ -597,6 +656,7 @@ function renderMobile(status: AppStatus) {
     )
     .join("");
   root.innerHTML = `
+    ${renderStatusToast()}
     <div class="app">
       <header class="hero">
         <div class="brand">
@@ -648,7 +708,6 @@ function renderMobile(status: AppStatus) {
       </article>
       <footer class="footer">
         <span>${translateHint(status.mountHint)}</span>
-        <span class="${message.error ? "error" : "ok"}">${message.text}</span>
       </footer>
     </div>
   `;
@@ -656,6 +715,10 @@ function renderMobile(status: AppStatus) {
 }
 
 function bindMobile() {
+  document.querySelector<HTMLElement>("[data-dismiss-toast]")?.addEventListener("click", async () => {
+    dismissMessage();
+    render(await currentStatus());
+  });
   document.querySelector<HTMLSelectElement>("#locale-select")?.addEventListener("change", async (event) => {
     const value = (event.target as HTMLSelectElement).value;
     if (value !== "zh-CN" && value !== "en") return;
@@ -792,14 +855,16 @@ function bindMobile() {
       }
       try {
         if (isPreviewOnly()) {
+          const name = path.split("/").pop() || path;
           state.openedRemote = true;
-          setMessage("mobile.openedWrite", { name: path });
+          setMessage("mobile.openedWrite", { name });
         } else {
-          setMessage("mobile.opening", { name: path });
+          const name = path.split("/").pop() || path;
+          setMessage("mobile.opening", { name });
           render(await currentStatus());
           await invoke("open_remote_file", { path });
           state.openedRemote = true;
-          setMessage("mobile.openedWrite", { name: path });
+          setMessage("mobile.openedWrite", { name });
         }
       } catch (error) {
         setBackendError(error);
@@ -873,8 +938,7 @@ async function uploadFileInChunks(file: File) {
     offset += chunk.byteLength;
     const percent = file.size === 0 ? 100 : Math.min(100, Math.round((offset * 100) / file.size));
     setMessage("mobile.uploading", { name: file.name, percent });
-    const footer = document.querySelector(".footer span:last-child");
-    if (footer) footer.textContent = t("mobile.uploading", { name: file.name, percent });
+    paintLiveStatus(t("mobile.uploading", { name: file.name, percent }));
   }
   if (file.size === 0) {
     await invoke("upload_append", { id, data: [] });
@@ -903,6 +967,17 @@ async function syncOpenedFiles(forceMessage: boolean) {
   } catch (error) {
     setBackendError(error);
   }
+}
+
+function checkOpenedFilesOnReturn() {
+  // 回到连盘时先检查一次，再稍等编辑器把文件写完。
+  const run = () => {
+    void syncOpenedFiles(false).then(async () => {
+      if (state.openedRemote) render(await currentStatus());
+    });
+  };
+  run();
+  window.setTimeout(run, 800);
 }
 
 async function openRemote(path: string) {
@@ -1108,15 +1183,30 @@ function bind(status: AppStatus) {
   });
 }
 
+function fitPhoneViewport() {
+  // 手机 WebView 有时不按屏幕宽度排版，启动时把 viewport 再写一次。
+  let meta = document.querySelector<HTMLMetaElement>('meta[name="viewport"]');
+  if (!meta) {
+    meta = document.createElement("meta");
+    meta.name = "viewport";
+    document.head.appendChild(meta);
+  }
+  meta.content = "width=device-width, initial-scale=1.0, viewport-fit=cover, shrink-to-fit=no";
+}
+
 async function boot() {
   setLocale(detectLocale());
   document.title = t("app.name");
+  if (previewMobile() || previewAndroid() || /Android|iPhone|iPad/i.test(navigator.userAgent)) {
+    fitPhoneViewport();
+  }
   await syncBackendLocale();
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState !== "visible") return;
-    void syncOpenedFiles(false).then(async () => {
-      if (state.openedRemote) render(await currentStatus());
-    });
+    checkOpenedFilesOnReturn();
+  });
+  window.addEventListener("focus", () => {
+    checkOpenedFilesOnReturn();
   });
   try {
     const status = await refresh();

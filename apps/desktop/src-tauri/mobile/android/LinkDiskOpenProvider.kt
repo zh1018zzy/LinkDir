@@ -47,7 +47,7 @@ class LinkDiskOpenProvider : ContentProvider() {
         val path = uri.getQueryParameter("path") ?: return null
         val file = File(path).canonicalFile
         val roots = allowedRoots()
-        if (roots.none { root -> file.path.startsWith(root.path) }) {
+        if (roots.none { root -> file.path == root.path || file.path.startsWith(root.path + File.separator) }) {
             return null
         }
         return if (file.isFile) file else null

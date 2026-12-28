@@ -135,7 +135,7 @@ object LinkDiskHost {
             if (!file.isFile) {
                 return "error:open_path_failed"
             }
-            val uri = LinkDiskOpenProvider.uriFor(file)
+            val uri = LinkDiskOpenProvider.uriFor(file.canonicalFile)
             val mime = mimeType(file.name)
             val view = Intent(Intent.ACTION_VIEW).apply {
                 setDataAndType(uri, mime)
@@ -146,6 +146,7 @@ object LinkDiskHost {
             val chooser = Intent.createChooser(view, null).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
             }
             app.startActivity(chooser)
             ""
