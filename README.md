@@ -23,7 +23,7 @@ Share a folder you can mount anywhere.
 
 ## 环境
 
-- Rust 1.91 或更新版本
+- Rust 1.94 或更新版本
 - Windows 需要 Visual Studio C++ 生成工具（或等价的 MSVC 链接器）
 - Windows 挂载需要 [WinFsp](https://winfsp.dev/)。WinFsp - Windows File System Proxy, Copyright (C) Bill Zissimopoulos，仓库：https://github.com/winfsp/winfsp
 - macOS / Linux 挂载需要系统已安装 FUSE（macOS 可用 macFUSE）
@@ -63,6 +63,8 @@ cd apps\desktop
 npm install
 npm run tauri -- dev
 ```
+
+正式安装包会带上自动更新签名。本机打包前需要设置 `TAURI_SIGNING_PRIVATE_KEY` 和 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`。开发时用 `npm run tauri -- dev` 不受影响。
 
 打 Windows 安装包：
 

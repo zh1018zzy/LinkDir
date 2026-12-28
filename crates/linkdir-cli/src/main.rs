@@ -105,6 +105,8 @@ enum Command {
         from: String,
         to: String,
     },
+    /// 检查是否有新版本
+    Update,
     /// 把远程共享挂载成本地盘符
     Mount {
         #[arg(env = "LINKDIR_INVITE")]
@@ -255,6 +257,7 @@ async fn main() -> Result<()> {
             println!("{}", tf("cli.moved", &[("from", &from), ("to", &to)]));
             Ok(())
         }
+        Command::Update => check_update().await,
         Command::Mount { invite, mountpoint } => mount_remote(&invite, &mountpoint).await,
     }
 }
@@ -288,6 +291,7 @@ fn localize_cli(command: &mut clap::Command) {
         .mut_subcommand("restore", |sub| sub.about(t("cli.restore")))
         .mut_subcommand("empty-trash", |sub| sub.about(t("cli.emptyTrash")))
         .mut_subcommand("mv", |sub| sub.about(t("cli.mv")))
+        .mut_subcommand("update", |sub| sub.about(t("cli.update")))
         .mut_subcommand("mount", |sub| {
             sub.about(t("cli.mount"))
                 .mut_arg("mountpoint", |arg| arg.help(t("cli.mount.mountpoint")))
@@ -484,4 +488,73 @@ async fn connect(raw: &str) -> Result<Client> {
     Client::connect(&invite).await.with_context(|| {
         tf("cli.connectInviteFailed", &[("invite", &encoded)])
     })
+}
+
+async fn check_update() -> Result<()> {
+    let current = env!("CARGO_PKG_VERSION");
+    let client = reqwest::Client::builder()
+        .user_agent(format!("LinkDir/{current}"))
+        .timeout(std::time::Duration::from_secs(20))
+        .build()?;
+    let latest = fetch_latest_version(&client).await?;
+    if is_newer_version(current, &latest) {
+        println!(
+            "{}",
+            tf(
+                "cli.updateAvailable",
+                &[("current", current), ("latest", latest.trim_start_matches('v'))]
+            )
+        );
+        println!("{}", t("cli.updateDownload"));
+    } else {
+        println!("{}", tf("cli.updateLatest", &[("current", current)]));
+    }
+    Ok(())
+}
+
+async fn fetch_latest_version(client: &reqwest::Client) -> Result<String> {
+    if let Ok(response) = client
+        .get("https://github.com/zh1018zzy/LinkDir/releases/latest/download/latest.json")
+        .send()
+        .await
+    {
+        if response.status().is_success() {
+            let value: serde_json::Value = response.json().await?;
+            if let Some(version) = value.get("version").and_then(|item| item.as_str()) {
+                if !version.is_empty() {
+                    return Ok(version.to_string());
+                }
+            }
+        }
+    }
+    let value: serde_json::Value = client
+        .get("https://api.github.com/repos/zh1018zzy/LinkDir/releases/latest")
+        .send()
+        .await?
+        .error_for_status()?
+        .json()
+        .await?;
+    value
+        .get("tag_name")
+        .and_then(|item| item.as_str())
+        .map(ToOwned::to_owned)
+        .context(t("cli.updateFailed"))
+}
+
+fn is_newer_version(current: &str, latest: &str) -> bool {
+    match (parse_version(current), parse_version(latest)) {
+        (Some(current), Some(latest)) => latest > current,
+        _ => latest.trim_start_matches('v') != current.trim_start_matches('v'),
+    }
+}
+
+fn parse_version(raw: &str) -> Option<(u64, u64, u64)> {
+    let core = raw.trim().trim_start_matches('v');
+    let core = core.split(['-', '+']).next()?;
+    let mut parts = core.split('.');
+    Some((
+        parts.next()?.parse().ok()?,
+        parts.next().unwrap_or("0").parse().ok()?,
+        parts.next().unwrap_or("0").parse().ok()?,
+    ))
 }

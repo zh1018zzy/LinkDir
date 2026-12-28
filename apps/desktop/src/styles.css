@@ -291,6 +291,42 @@ button:disabled {
   background: rgba(16, 24, 32, 0.42);
 }
 
+.update-bar {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: center;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.update-overlay {
+  z-index: 30;
+}
+
+.update-dialog {
+  width: min(420px, 100%);
+  padding: 18px 16px;
+  border-radius: 14px;
+  background: #1c2c3a;
+  border: 1px solid var(--line);
+  display: grid;
+  gap: 10px;
+}
+
+.update-dialog h2 {
+  font-size: 18px;
+}
+
+.update-notes {
+  margin: 0;
+  max-height: 220px;
+  overflow: auto;
+  white-space: pre-wrap;
+  font: inherit;
+  color: var(--text);
+}
+
 .status-toast {
   width: min(320px, 100%);
   padding: 14px 16px;

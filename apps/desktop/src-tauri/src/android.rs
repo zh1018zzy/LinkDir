@@ -46,6 +46,17 @@ pub fn stop_share_service() {
     let _ = call_static_void("stopShareService");
 }
 
+pub fn install_apk(path: &str) -> Result<(), String> {
+    let raw = call_static_string_arg("installApk", path)?;
+    if raw.is_empty() {
+        return Ok(());
+    }
+    if let Some(code) = raw.strip_prefix("error:") {
+        return Err(code.to_string());
+    }
+    Err(raw)
+}
+
 pub fn open_file(path: &str) -> Result<(), String> {
     let raw = call_static_string_arg("openFile", path)?;
     if raw.is_empty() {

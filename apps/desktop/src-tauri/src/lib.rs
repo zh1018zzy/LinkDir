@@ -1,6 +1,7 @@
 //! LinkDir 桌面端：共享、挂载、托盘常驻。
 
 mod i18n;
+mod update;
 #[cfg(target_os = "android")]
 mod android;
 
@@ -45,6 +46,9 @@ struct RuntimeState {
 struct AppState {
     inner: Mutex<RuntimeState>,
     locale: std::sync::Mutex<String>,
+    pending_package: std::sync::Mutex<Option<update::PackageUpdate>>,
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    pending_desktop_update: std::sync::Mutex<Option<tauri_plugin_updater::Update>>,
 }
 
 #[derive(Serialize)]
@@ -248,10 +252,34 @@ async fn mount_invite(
 }
 
 #[tauri::command]
+fn get_app_info() -> update::AppInfo {
+    update::app_info()
+}
+
+#[tauri::command]
+async fn check_app_update(
+    app: AppHandle,
+    state: tauri::State<'_, AppState>,
+) -> Result<update::UpdateCheck, String> {
+    update::check(&app, &state).await
+}
+
+#[tauri::command]
+async fn install_app_update(
+    app: AppHandle,
+    state: tauri::State<'_, AppState>,
+    on_event: tauri::ipc::Channel<update::DownloadEvent>,
+) -> Result<(), String> {
+    update::install(&app, &state, on_event).await
+}
+
+#[tauri::command]
 fn open_url(url: String) -> Result<(), String> {
-    const ALLOWED: [&str; 2] = [
+    const ALLOWED: [&str; 4] = [
         "https://github.com/winfsp/winfsp",
         "https://github.com/SnowflakePowered/winfsp-rs",
+        "https://github.com/zh1018zzy/LinkDir/releases",
+        "https://github.com/zh1018zzy/LinkDir/releases/latest",
     ];
     if !ALLOWED.contains(&url.as_str()) {
         return Err("url_not_allowed".into());
@@ -663,7 +691,7 @@ fn fuse_ready() -> bool {
     }
 }
 
-fn open_external_url(url: &str) -> std::io::Result<()> {
+pub(crate) fn open_external_url(url: &str) -> std::io::Result<()> {
     #[cfg(windows)]
     {
         std::process::Command::new("cmd")
@@ -677,7 +705,7 @@ fn open_external_url(url: &str) -> std::io::Result<()> {
     Ok(())
 }
 
-fn open_in_file_manager(path: &str) -> std::io::Result<()> {
+pub(crate) fn open_in_file_manager(path: &str) -> std::io::Result<()> {
     #[cfg(windows)]
     {
         std::process::Command::new("explorer").arg(path).spawn()?;
@@ -824,13 +852,19 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
-        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_opener::init());
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
+    builder
         .manage(AppState {
             inner: Mutex::new(RuntimeState::default()),
             locale: std::sync::Mutex::new(i18n::detect_locale()),
+            pending_package: std::sync::Mutex::new(None),
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            pending_desktop_update: std::sync::Mutex::new(None),
         })
         .invoke_handler(tauri::generate_handler![
             get_status,
@@ -841,6 +875,9 @@ pub fn run() {
             mount_invite,
             unmount_drive,
             open_drive,
+            get_app_info,
+            check_app_update,
+            install_app_update,
             open_url,
             set_locale,
             connect_client,

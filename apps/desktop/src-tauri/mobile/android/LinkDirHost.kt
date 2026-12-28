@@ -128,6 +128,53 @@ object LinkDirHost {
     }
 
     @JvmStatic
+    fun canInstallPackages(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            LinkDirApp.instance.packageManager.canRequestPackageInstalls()
+        } else {
+            true
+        }
+    }
+
+    @JvmStatic
+    fun requestInstallPermission() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || canInstallPackages()) {
+            return
+        }
+        val app = LinkDirApp.instance
+        val intent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES).apply {
+            data = Uri.parse("package:${app.packageName}")
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        app.startActivity(intent)
+    }
+
+    @JvmStatic
+    fun installApk(path: String): String {
+        return try {
+            if (!canInstallPackages()) {
+                requestInstallPermission()
+                return "error:android_need_install_permission"
+            }
+            val app = LinkDirApp.instance
+            val file = File(path)
+            if (!file.isFile) {
+                return "error:update_download_failed"
+            }
+            val uri = LinkDirOpenProvider.uriFor(file.canonicalFile)
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            app.startActivity(intent)
+            ""
+        } catch (_: Exception) {
+            "error:update_install_failed"
+        }
+    }
+
+    @JvmStatic
     fun openFile(path: String): String {
         return try {
             val app = LinkDirApp.instance

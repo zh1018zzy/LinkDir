@@ -32,6 +32,7 @@ Install LinkDir on both devices. Sharing alone does not need a mount driver. Mou
 Also note:
 
 - Use the same version on both sides. An older invite may not connect to a newer release
+- The desktop app and Android check for a new version after opening. You can install it in the app, or skip that version
 - On the same network, allow LinkDir through the firewall on the sharing computer. The Windows installer opens the ports it needs
 - On different networks, both sides need internet access. Some office networks block this kind of connection, so it may be slow or fail
 
@@ -62,6 +63,21 @@ sudo apt-get install fuse3
 - Android: download `LinkDir_<version>_android.apk`, allow installs from unknown sources, then open it. If 连盘, LinkDisk, or an older test build is already installed, uninstall it first
 
 Later commands in this guide use `linkdir`. On Windows, if you did not rename the file, replace `linkdir` with `linkdir-windows-x86_64.exe`.
+
+## Updates
+
+The desktop app, Android, and iPhone check GitHub for the latest version after opening. The current version is shown at the bottom of the window, and you can tap Check for updates.
+
+- Windows, macOS, and the Linux AppImage: after you confirm, the app downloads, installs, and reopens
+- Linux installed from a `.deb`: the app downloads the new package and opens it
+- Android: after you confirm, the app downloads the package and hands it to the system installer. The first time, you may need to allow LinkDir to install apps
+- iPhone: the app can only open the release page. Install the new package the same way as before
+- If a share, mount, or connection is active, the app asks first. Updating disconnects it
+- You can choose Later, or Skip this version. A skipped version will not pop up again, but you can still check manually
+
+The command-line program does not replace itself. Run `linkdir update`, then download the new file if a newer version is available.
+
+An installed 0.1.3 build does not check for updates yet. Install the next release once by hand; later versions can update from inside the app.
 
 ## Desktop app: two computers
 
@@ -376,6 +392,7 @@ In the desktop app, switch language from the top-right menu.
 | `linkdir trash <invite>` | List the trash |
 | `linkdir restore <invite> <id>` | Restore one trash item |
 | `linkdir empty-trash <invite>` | Empty the trash |
+| `linkdir update` | Check whether a new version is available |
 | `linkdir --help` | Show help |
 
 Invite arguments can be omitted when `LINKDIR_INVITE` is set.

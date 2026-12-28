@@ -33,6 +33,7 @@ permissions = [
     "android.permission.READ_EXTERNAL_STORAGE",
     "android.permission.WRITE_EXTERNAL_STORAGE",
     "android.permission.WAKE_LOCK",
+    "android.permission.REQUEST_INSTALL_PACKAGES",
 ]
 for permission in permissions:
     needle = f'android:name="{permission}"'
@@ -72,9 +73,23 @@ if "<queries>" not in text:
             <action android:name="android.intent.action.VIEW" />
             <data android:mimeType="*/*" />
         </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:mimeType="application/vnd.android.package-archive" />
+        </intent>
     </queries>
 """
     text = text.replace("<application", queries + "\n    <application", 1)
+elif "application/vnd.android.package-archive" not in text:
+    text = text.replace(
+        "</queries>",
+        """        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:mimeType="application/vnd.android.package-archive" />
+        </intent>
+    </queries>""",
+        1,
+    )
 if "LinkDirShareService" not in text:
     service = """
         <service

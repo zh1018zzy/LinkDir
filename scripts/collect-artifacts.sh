@@ -7,6 +7,7 @@ OUT="$ROOT/dist-artifacts"
 TARGET_DIR="${CARGO_TARGET_DIR:-$ROOT/target}"
 PROFILE_DIR="$TARGET_DIR/release"
 PLATFORM="${ARTIFACT_PLATFORM:-unknown}"
+VERSION="$(python3 -c "import pathlib,re; text=pathlib.Path('$ROOT/Cargo.toml').read_text(); print(re.search(r'(?m)^version = \"([^\"]+)\"', text).group(1))")"
 
 if [[ -n "${ARTIFACT_TARGET:-}" ]]; then
   PROFILE_DIR="$TARGET_DIR/${ARTIFACT_TARGET}/release"
@@ -38,23 +39,42 @@ copy_glob() {
   cp "${files[@]}" "$OUT/"
 }
 
+copy_one_as() {
+  local pattern="$1"
+  local dest="$2"
+  shopt -s nullglob
+  local files=( $pattern )
+  shopt -u nullglob
+  if (( ${#files[@]} != 1 )); then
+    echo "expected one file for $pattern, found ${#files[@]}" >&2
+    exit 1
+  fi
+  cp "${files[0]}" "$OUT/$dest"
+}
+
 case "$PLATFORM" in
   windows-x86_64)
     copy_cli "$PROFILE_DIR/linkdir.exe" "linkdir-windows-x86_64.exe"
     copy_glob "$PROFILE_DIR/bundle/nsis/*.exe"
+    copy_glob "$PROFILE_DIR/bundle/nsis/*.exe.sig"
     ;;
   linux-x86_64)
     copy_cli "$PROFILE_DIR/linkdir" "linkdir-linux-x86_64"
     copy_glob "$PROFILE_DIR/bundle/deb/*.deb"
     copy_glob "$PROFILE_DIR/bundle/appimage/*.AppImage"
+    copy_glob "$PROFILE_DIR/bundle/appimage/*.AppImage.sig"
     ;;
   macos-aarch64)
     copy_cli "$PROFILE_DIR/linkdir" "linkdir-macos-aarch64"
     copy_glob "$PROFILE_DIR/bundle/dmg/*.dmg"
+    copy_one_as "$PROFILE_DIR/bundle/macos/*.app.tar.gz" "LinkDir_${VERSION}_aarch64.app.tar.gz"
+    copy_one_as "$PROFILE_DIR/bundle/macos/*.app.tar.gz.sig" "LinkDir_${VERSION}_aarch64.app.tar.gz.sig"
     ;;
   macos-x86_64)
     copy_cli "$PROFILE_DIR/linkdir" "linkdir-macos-x86_64"
     copy_glob "$PROFILE_DIR/bundle/dmg/*.dmg"
+    copy_one_as "$PROFILE_DIR/bundle/macos/*.app.tar.gz" "LinkDir_${VERSION}_x64.app.tar.gz"
+    copy_one_as "$PROFILE_DIR/bundle/macos/*.app.tar.gz.sig" "LinkDir_${VERSION}_x64.app.tar.gz.sig"
     ;;
   *)
     echo "unknown ARTIFACT_PLATFORM: $PLATFORM" >&2

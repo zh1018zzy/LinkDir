@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import {
@@ -58,6 +58,26 @@ interface RemoteEntry {
   size: number;
 }
 
+interface AppInfo {
+  version: string;
+  autoCheck: boolean;
+}
+
+interface UpdateCheck {
+  currentVersion: string;
+  latestVersion: string;
+  available: boolean;
+  notes: string;
+  canInstall: boolean;
+  installKind: string;
+}
+
+interface DownloadEvent {
+  event: "started" | "progress" | "finished";
+  contentLength?: number | null;
+  downloaded?: number;
+}
+
 type MessageState =
   | { kind: "none" }
   | { kind: "text"; key: string; vars?: Record<string, string | number>; error: boolean }
@@ -66,6 +86,8 @@ type MessageState =
 type DesktopView = "share" | "mount";
 
 const viewKey = "linkdir.view";
+
+const skipUpdateKey = "linkdir.skipUpdate";
 
 const state = {
   folder: "",
@@ -79,6 +101,12 @@ const state = {
   uploading: false,
   view: readSavedView(),
   message: { kind: "none" } as MessageState,
+  appVersion: "",
+  autoCheck: false,
+  update: null as UpdateCheck | null,
+  updateVisible: false,
+  updateBusy: false,
+  updateProgress: 0,
 };
 
 function readSavedView(): DesktopView {
@@ -294,6 +322,41 @@ function renderSessions(sessions: AccessSession[]): string {
     })
     .join("");
   return `<div id="share-sessions"><div class="session-list"><h3>${t("share.sessions")}</h3>${rows}</div></div>`;
+}
+
+function renderUpdateBar(): string {
+  const version = state.appVersion || "";
+  return `<div class="update-bar">
+      <span>${version ? t("update.version", { version }) : ""}</span>
+      <button class="linkish" id="check-update" ${state.updateBusy ? "disabled" : ""}>${
+        state.updateBusy ? t("update.checking") : t("update.check")
+      }</button>
+    </div>`;
+}
+
+function renderUpdateDialog(): string {
+  if (!state.updateVisible || !state.update) return "";
+  const notes = state.update.notes.trim() || t("update.notesEmpty");
+  const action = state.update.canInstall ? t("update.now") : t("update.open");
+  const progress =
+    state.updateBusy && state.updateProgress > 0
+      ? `<p class="hint">${t("update.downloading", { percent: state.updateProgress })}</p>`
+      : state.updateBusy
+        ? `<p class="hint">${t("update.installing")}</p>`
+        : "";
+  return `<div class="status-overlay update-overlay">
+      <div class="update-dialog" role="dialog" aria-modal="true">
+        <h2>${t("update.available", { version: state.update.latestVersion })}</h2>
+        <p class="hint">${t("update.current", { version: state.update.currentVersion })}</p>
+        <pre class="update-notes">${escapeHtml(notes)}</pre>
+        ${progress}
+        <div class="row">
+          <button id="install-update" ${state.updateBusy ? "disabled" : ""}>${action}</button>
+          <button class="secondary" id="later-update" ${state.updateBusy ? "disabled" : ""}>${t("update.later")}</button>
+          <button class="secondary" id="skip-update" ${state.updateBusy ? "disabled" : ""}>${t("update.skip")}</button>
+        </div>
+      </div>
+    </div>`;
 }
 
 function renderLegal(): string {
@@ -518,11 +581,14 @@ function render(status: AppStatus) {
         <span>${t("footer.tray")}</span>
         <span class="${message.error ? "error" : "ok"}">${message.text}</span>
       </footer>
+      ${renderUpdateBar()}
       ${renderLegal()}
     </div>
+    ${renderUpdateDialog()}
   `;
 
   bind(status);
+  bindUpdate();
   ensurePolling(status);
 }
 
@@ -630,10 +696,13 @@ function renderAndroid(status: AppStatus) {
       <footer class="footer">
         <span>${t("android.footer")}</span>
       </footer>
+      ${renderUpdateBar()}
     </div>
+    ${renderUpdateDialog()}
   `;
   bind(status);
   bindMobile();
+  bindUpdate();
   ensurePolling(status);
 }
 
@@ -710,9 +779,12 @@ function renderMobile(status: AppStatus) {
       <footer class="footer">
         <span>${translateHint(status.mountHint)}</span>
       </footer>
+      ${renderUpdateBar()}
     </div>
+    ${renderUpdateDialog()}
   `;
   bindMobile();
+  bindUpdate();
 }
 
 function bindMobile() {
@@ -1195,6 +1267,104 @@ function fitPhoneViewport() {
   meta.content = "width=device-width, initial-scale=1.0, viewport-fit=cover, shrink-to-fit=no";
 }
 
+function bindUpdate() {
+  document.querySelector("#check-update")?.addEventListener("click", () => {
+    void maybeCheckUpdates(true);
+  });
+  document.querySelector("#later-update")?.addEventListener("click", async () => {
+    state.updateVisible = false;
+    render(await currentStatus());
+  });
+  document.querySelector("#skip-update")?.addEventListener("click", async () => {
+    if (state.update?.latestVersion) {
+      localStorage.setItem(skipUpdateKey, state.update.latestVersion);
+    }
+    state.updateVisible = false;
+    render(await currentStatus());
+  });
+  document.querySelector("#install-update")?.addEventListener("click", () => {
+    void installAvailableUpdate();
+  });
+}
+
+async function maybeCheckUpdates(manual: boolean) {
+  if (isPreviewOnly() || state.updateBusy) return;
+  if (manual) {
+    state.updateBusy = true;
+    setMessage("update.checking");
+    render(await currentStatus());
+  }
+  try {
+    const result = await invoke<UpdateCheck>("check_app_update");
+    state.update = result;
+    state.appVersion = result.currentVersion;
+    const skipped = localStorage.getItem(skipUpdateKey);
+    if (result.available && (manual || skipped !== result.latestVersion)) {
+      state.updateVisible = true;
+      if (manual) dismissMessage();
+    } else if (manual) {
+      state.updateVisible = false;
+      setMessage(result.available ? "update.available" : "update.latest", {
+        version: result.latestVersion,
+      });
+    }
+  } catch (error) {
+    if (manual) setBackendError(error);
+  } finally {
+    state.updateBusy = false;
+    render(await currentStatus());
+  }
+}
+
+async function installAvailableUpdate() {
+  if (!state.update?.available || state.updateBusy) return;
+  const status = await currentStatus();
+  if ((status.share.active || status.mount.active || status.clientActive) && !window.confirm(t("update.busy"))) {
+    return;
+  }
+  if (!state.update.canInstall) {
+    try {
+      await invoke("open_url", { url: "https://github.com/zh1018zzy/LinkDir/releases" });
+    } catch (error) {
+      setBackendError(error);
+      render(await currentStatus());
+    }
+    return;
+  }
+  state.updateBusy = true;
+  state.updateProgress = 0;
+  render(await currentStatus());
+  const channel = new Channel<DownloadEvent>();
+  channel.onmessage = (event) => {
+    if (event.event === "progress" && event.contentLength) {
+      state.updateProgress = Math.min(100, Math.round(((event.downloaded || 0) * 100) / event.contentLength));
+      const hint = document.querySelector(".update-dialog .hint:last-of-type");
+      if (hint) hint.textContent = t("update.downloading", { percent: state.updateProgress });
+    }
+    if (event.event === "finished") {
+      state.updateProgress = 100;
+    }
+  };
+  try {
+    await invoke("install_app_update", { onEvent: channel });
+  } catch (error) {
+    setBackendError(error);
+  } finally {
+    state.updateBusy = false;
+    render(await currentStatus());
+  }
+}
+
+function scheduleUpdateChecks() {
+  if (isPreviewOnly() || !state.autoCheck) return;
+  window.setTimeout(() => {
+    void maybeCheckUpdates(false);
+  }, 2500);
+  window.setInterval(() => {
+    void maybeCheckUpdates(false);
+  }, 6 * 60 * 60 * 1000);
+}
+
 async function boot() {
   setLocale(detectLocale());
   document.title = t("app.name");
@@ -1202,6 +1372,14 @@ async function boot() {
     fitPhoneViewport();
   }
   await syncBackendLocale();
+  try {
+    const info = await invoke<AppInfo>("get_app_info");
+    state.appVersion = info.version;
+    state.autoCheck = info.autoCheck;
+  } catch {
+    state.appVersion = "";
+    state.autoCheck = false;
+  }
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState !== "visible") return;
     checkOpenedFilesOnReturn();
@@ -1216,6 +1394,7 @@ async function boot() {
       state.entries = await invoke<RemoteEntry[]>("list_remote", { path: state.remotePath });
     }
     render(status);
+    scheduleUpdateChecks();
   } catch (error) {
     if (previewMobile() || previewAndroid()) {
       render(previewStatus());
