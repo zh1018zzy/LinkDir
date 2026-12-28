@@ -31,7 +31,7 @@ Share a folder you can mount anywhere.
 
 ## 发布
 
-安装包发布在 [GitHub Releases](https://github.com/zh1018zzy/LinkDisk/releases)。每一版的更新内容和修复内容见 [CHANGELOG.md](CHANGELOG.md)，文件名和安装步骤见使用手册的“安装”一节。
+安装包发布在 [GitHub Releases](https://github.com/zh1018zzy/LinkDir/releases)。每一版的更新内容和修复内容见 [CHANGELOG.md](CHANGELOG.md)，文件名和安装步骤见使用手册的“安装”一节。
 
 Windows 和 macOS 安装包目前没有代码签名。Windows 可能出现 SmartScreen 提示，macOS 需要在“隐私与安全性”里允许打开。
 
@@ -80,14 +80,14 @@ npm run tauri -- build
 完整步骤见 [使用手册](docs/user-guide.md)。开发时可以这样快速确认共享是否起来：
 
 ```bash
-cargo run -p linkdisk-cli -- share ./demo-share
+cargo run -p linkdir-cli -- share ./demo-share
 ```
 
 另开一个终端，用打印出来的邀请码访问：
 
 ```bash
-cargo run -p linkdisk-cli -- ls "邀请码"
-cargo run -p linkdisk-cli -- mount "邀请码" M:
+cargo run -p linkdir-cli -- ls "邀请码"
+cargo run -p linkdir-cli -- mount "邀请码" M:
 ```
 
 Linux / macOS 把最后一条换成挂载目录，例如 `~/mnt/linkdir`。本机自测可用 `127.0.0.1` 邀请码；发给其他设备时不要用这个地址。

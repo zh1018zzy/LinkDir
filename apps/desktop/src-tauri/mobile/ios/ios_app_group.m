@@ -6,10 +6,10 @@
 // cargo 链接桌面库时还没有 Swift 目标文件，所以 App Group 路径由这段 C 代码提供。
 static char cached_group_path[PATH_MAX];
 
-const char *linkdisk_ios_app_group_path(void) {
+const char *linkdir_ios_app_group_path(void) {
     @autoreleasepool {
         NSURL *url = [[NSFileManager defaultManager]
-            containerURLForSecurityApplicationGroupIdentifier:@"group.app.linkdisk.desktop"];
+            containerURLForSecurityApplicationGroupIdentifier:@"group.app.linkdir.desktop"];
         if (url == nil) {
             return NULL;
         }
@@ -23,13 +23,13 @@ const char *linkdisk_ios_app_group_path(void) {
     }
 }
 
-void linkdisk_ios_register_file_provider(void) {
+void linkdir_ios_register_file_provider(void) {
     @autoreleasepool {
         if (@available(iOS 16.0, *)) {
             NSString *language = NSLocale.preferredLanguages.firstObject ?: @"";
             NSString *title = [language hasPrefix:@"zh"] ? @"莲匣" : @"LinkDir";
             NSFileProviderDomain *domain =
-                [[NSFileProviderDomain alloc] initWithIdentifier:@"linkdisk" displayName:title];
+                [[NSFileProviderDomain alloc] initWithIdentifier:@"linkdir" displayName:title];
             [NSFileProviderManager addDomain:domain completionHandler:^(NSError *error) {
                 (void)error;
             }];

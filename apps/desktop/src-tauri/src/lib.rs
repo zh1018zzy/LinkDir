@@ -7,9 +7,9 @@ mod android;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use linkdisk_core::{generate_token, AccessSession, Invite, RemoteShare, ShareConfig, ShareRuntime};
-use linkdisk_mount::{mount_share, MountHandle};
-use linkdisk_proto::DEFAULT_PORT;
+use linkdir_core::{generate_token, AccessSession, Invite, RemoteShare, ShareConfig, ShareRuntime};
+use linkdir_mount::{mount_share, MountHandle};
+use linkdir_proto::DEFAULT_PORT;
 use serde::Serialize;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 use tauri::image::Image;
@@ -121,9 +121,9 @@ async fn get_status(state: tauri::State<'_, AppState>) -> Result<AppStatus, Stri
         default_mountpoint: default_mountpoint(),
         mobile: is_mobile(),
         android: cfg!(target_os = "android"),
-        client_active: linkdisk_mobile::status().active,
+        client_active: linkdir_mobile::status().active,
         client_share_name: {
-            let name = linkdisk_mobile::status().share_name;
+            let name = linkdir_mobile::status().share_name;
             if name.is_empty() { None } else { Some(name) }
         },
     })
@@ -289,7 +289,7 @@ async fn connect_client(invite: String) -> Result<ClientView, String> {
     if invite.is_empty() {
         return Err("need_invite".into());
     }
-    let status = tokio::task::spawn_blocking(move || linkdisk_mobile::connect(&invite))
+    let status = tokio::task::spawn_blocking(move || linkdir_mobile::connect(&invite))
         .await
         .map_err(|err| format!("connect_failed:{err}"))??;
     #[cfg(target_os = "android")]
@@ -299,15 +299,15 @@ async fn connect_client(invite: String) -> Result<ClientView, String> {
 
 #[tauri::command]
 fn disconnect_client() -> ClientView {
-    linkdisk_mobile::disconnect();
+    linkdir_mobile::disconnect();
     #[cfg(target_os = "android")]
     android::notify_roots();
-    ClientView::from(linkdisk_mobile::status())
+    ClientView::from(linkdir_mobile::status())
 }
 
 #[tauri::command]
 async fn list_remote(path: String) -> Result<Vec<RemoteEntry>, String> {
-    let entries = tokio::task::spawn_blocking(move || linkdisk_mobile::list(&path))
+    let entries = tokio::task::spawn_blocking(move || linkdir_mobile::list(&path))
         .await
         .map_err(|err| format!("list_failed:{err}"))??;
     Ok(entries
@@ -323,7 +323,7 @@ async fn list_remote(path: String) -> Result<Vec<RemoteEntry>, String> {
 
 #[tauri::command]
 async fn open_remote_file(app: AppHandle, path: String) -> Result<String, String> {
-    let local = tokio::task::spawn_blocking(move || linkdisk_mobile::prepare_open(&path))
+    let local = tokio::task::spawn_blocking(move || linkdir_mobile::prepare_open(&path))
         .await
         .map_err(|err| format!("read_failed:{err}"))??;
     open_local_file(&app, &local)?;
@@ -331,8 +331,8 @@ async fn open_remote_file(app: AppHandle, path: String) -> Result<String, String
 }
 
 #[tauri::command]
-async fn sync_opened_files() -> Result<linkdisk_mobile::SyncReport, String> {
-    tokio::task::spawn_blocking(linkdisk_mobile::sync_opened)
+async fn sync_opened_files() -> Result<linkdir_mobile::SyncReport, String> {
+    tokio::task::spawn_blocking(linkdir_mobile::sync_opened)
         .await
         .map_err(|err| format!("write_failed:{err}"))?
         .map_err(|err| format!("write_failed:{err}"))
@@ -340,7 +340,7 @@ async fn sync_opened_files() -> Result<linkdisk_mobile::SyncReport, String> {
 
 #[tauri::command]
 async fn upload_remote(local: String, dir: String) -> Result<String, String> {
-    tokio::task::spawn_blocking(move || linkdisk_mobile::upload_from(&local, &dir))
+    tokio::task::spawn_blocking(move || linkdir_mobile::upload_from(&local, &dir))
         .await
         .map_err(|err| format!("write_failed:{err}"))?
         .map_err(|err| format!("write_failed:{err}"))
@@ -349,8 +349,8 @@ async fn upload_remote(local: String, dir: String) -> Result<String, String> {
 #[tauri::command]
 async fn upload_remote_bytes(dir: String, name: String, data: Vec<u8>) -> Result<String, String> {
     tokio::task::spawn_blocking(move || {
-        let remote = linkdisk_mobile::join_remote(&dir, &name)?;
-        linkdisk_mobile::write_bytes(&remote, &data)?;
+        let remote = linkdir_mobile::join_remote(&dir, &name)?;
+        linkdir_mobile::write_bytes(&remote, &data)?;
         Ok(remote)
     })
     .await
@@ -360,7 +360,7 @@ async fn upload_remote_bytes(dir: String, name: String, data: Vec<u8>) -> Result
 
 #[tauri::command]
 async fn upload_begin(dir: String, name: String) -> Result<String, String> {
-    tokio::task::spawn_blocking(move || linkdisk_mobile::upload_begin(&dir, &name))
+    tokio::task::spawn_blocking(move || linkdir_mobile::upload_begin(&dir, &name))
         .await
         .map_err(|err| format!("write_failed:{err}"))?
         .map_err(|err| format!("write_failed:{err}"))
@@ -368,7 +368,7 @@ async fn upload_begin(dir: String, name: String) -> Result<String, String> {
 
 #[tauri::command]
 async fn upload_append(id: String, data: Vec<u8>) -> Result<(), String> {
-    tokio::task::spawn_blocking(move || linkdisk_mobile::upload_append(&id, &data))
+    tokio::task::spawn_blocking(move || linkdir_mobile::upload_append(&id, &data))
         .await
         .map_err(|err| format!("write_failed:{err}"))?
         .map_err(|err| format!("write_failed:{err}"))
@@ -376,7 +376,7 @@ async fn upload_append(id: String, data: Vec<u8>) -> Result<(), String> {
 
 #[tauri::command]
 async fn upload_finish(id: String) -> Result<String, String> {
-    tokio::task::spawn_blocking(move || linkdisk_mobile::upload_finish(&id))
+    tokio::task::spawn_blocking(move || linkdir_mobile::upload_finish(&id))
         .await
         .map_err(|err| format!("write_failed:{err}"))?
         .map_err(|err| format!("write_failed:{err}"))
@@ -385,8 +385,8 @@ async fn upload_finish(id: String) -> Result<String, String> {
 #[tauri::command]
 async fn mkdir_remote(dir: String, name: String) -> Result<String, String> {
     tokio::task::spawn_blocking(move || {
-        let remote = linkdisk_mobile::join_remote(&dir, &name)?;
-        linkdisk_mobile::mkdir(&remote)?;
+        let remote = linkdir_mobile::join_remote(&dir, &name)?;
+        linkdir_mobile::mkdir(&remote)?;
         Ok(remote)
     })
     .await
@@ -396,7 +396,7 @@ async fn mkdir_remote(dir: String, name: String) -> Result<String, String> {
 
 #[tauri::command]
 async fn delete_remote(path: String) -> Result<(), String> {
-    tokio::task::spawn_blocking(move || linkdisk_mobile::unlink(&path))
+    tokio::task::spawn_blocking(move || linkdir_mobile::unlink(&path))
         .await
         .map_err(|err| format!("write_failed:{err}"))?
         .map_err(|err| format!("write_failed:{err}"))
@@ -406,8 +406,8 @@ async fn delete_remote(path: String) -> Result<(), String> {
 async fn rename_remote(from: String, name: String) -> Result<String, String> {
     tokio::task::spawn_blocking(move || {
         let parent = from.rsplit_once('/').map(|(dir, _)| dir).unwrap_or("");
-        let to = linkdisk_mobile::join_remote(parent, &name)?;
-        linkdisk_mobile::rename(&from, &to)?;
+        let to = linkdir_mobile::join_remote(parent, &name)?;
+        linkdir_mobile::rename(&from, &to)?;
         Ok(to)
     })
     .await
@@ -452,8 +452,8 @@ struct ClientView {
     share_name: String,
 }
 
-impl From<linkdisk_mobile::ClientStatus> for ClientView {
-    fn from(status: linkdisk_mobile::ClientStatus) -> Self {
+impl From<linkdir_mobile::ClientStatus> for ClientView {
+    fn from(status: linkdir_mobile::ClientStatus) -> Self {
         Self {
             active: status.active,
             share_name: status.share_name,
@@ -482,9 +482,9 @@ async fn pick_share_folder() -> Result<Option<String>, String> {
 #[cfg(target_os = "ios")]
 fn ios_app_group_dir() -> Option<PathBuf> {
     extern "C" {
-        fn linkdisk_ios_app_group_path() -> *const std::os::raw::c_char;
+        fn linkdir_ios_app_group_path() -> *const std::os::raw::c_char;
     }
-    let ptr = unsafe { linkdisk_ios_app_group_path() };
+    let ptr = unsafe { linkdir_ios_app_group_path() };
     if ptr.is_null() {
         return None;
     }
@@ -495,9 +495,9 @@ fn ios_app_group_dir() -> Option<PathBuf> {
 #[cfg(target_os = "ios")]
 fn ios_register_file_provider() {
     extern "C" {
-        fn linkdisk_ios_register_file_provider();
+        fn linkdir_ios_register_file_provider();
     }
-    unsafe { linkdisk_ios_register_file_provider() }
+    unsafe { linkdir_ios_register_file_provider() }
 }
 
 #[tauri::command]
@@ -860,24 +860,24 @@ pub fn run() {
         .setup(|app| {
             #[cfg(target_os = "android")]
             {
-                linkdisk_mobile::keep_android_jni();
+                linkdir_mobile::keep_android_jni();
                 // Application 已经把存储目录设成 filesDir，系统文件入口也读这里。
-                let _ = linkdisk_mobile::restore();
+                let _ = linkdir_mobile::restore();
             }
             #[cfg(target_os = "ios")]
             {
                 if let Some(dir) = ios_app_group_dir() {
                     let _ = std::fs::create_dir_all(&dir);
-                    linkdisk_mobile::set_storage_dir(&dir);
-                    let _ = linkdisk_mobile::restore();
+                    linkdir_mobile::set_storage_dir(&dir);
+                    let _ = linkdir_mobile::restore();
                 }
                 ios_register_file_provider();
             }
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
             if let Ok(dir) = app.path().app_data_dir() {
                 let _ = std::fs::create_dir_all(&dir);
-                linkdisk_mobile::set_storage_dir(&dir);
-                let _ = linkdisk_mobile::restore();
+                linkdir_mobile::set_storage_dir(&dir);
+                let _ = linkdir_mobile::restore();
             }
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
             {

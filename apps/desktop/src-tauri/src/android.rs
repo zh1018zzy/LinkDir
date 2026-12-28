@@ -137,7 +137,7 @@ fn load_host_class<'a>(env: &mut JNIEnv<'a>) -> Result<JClass<'a>, String> {
         .l()
         .map_err(|err| err.to_string())?;
     let name = env
-        .new_string("app.linkdisk.desktop.LinkDiskHost")
+        .new_string("app.linkdir.desktop.LinkDirHost")
         .map_err(|err| err.to_string())?;
     let class = env
         .call_method(

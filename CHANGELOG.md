@@ -17,6 +17,8 @@
 
 - 使用手册改成面向日常使用的说明，并补充手机用法
 - 命令行程序改为 `linkdir`
+- 源码仓库地址改为 GitHub `LinkDir`、Gitee `linkdir`
+- 应用包名改为 `app.linkdir.desktop`，回收站目录改为 `.linkdir-trash`
 
 ## 0.1.2 - 2026-12-27
 

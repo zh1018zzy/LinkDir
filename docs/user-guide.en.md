@@ -39,7 +39,7 @@ Current packages are not code-signed for Windows or macOS. Windows may show a Sm
 
 ## Install
 
-Download the files for your system from [GitHub Releases](https://github.com/zh1018zzy/LinkDisk/releases). Each desktop system has both a desktop package and a separate command-line program. The desktop package installs the app only. Listing, restoring, and emptying the trash currently need the command-line program.
+Download the files for your system from [GitHub Releases](https://github.com/zh1018zzy/LinkDir/releases). Each desktop system has both a desktop package and a separate command-line program. The desktop package installs the app only. Listing, restoring, and emptying the trash currently need the command-line program.
 
 | System | Desktop package | CLI binary |
 | --- | --- | --- |
@@ -155,10 +155,10 @@ Invite codes are long. You can store one in the environment:
 
 ```bash
 # Windows PowerShell
-$env:LINKDISK_INVITE = "INVITE"
+$env:LINKDIR_INVITE = "INVITE"
 
 # Linux / macOS
-export LINKDISK_INVITE="INVITE"
+export LINKDIR_INVITE="INVITE"
 ```
 
 Then run:
@@ -232,7 +232,7 @@ Remote paths are relative to the shared folder. Do not pass `C:\...` or `/home/.
 
 ## Delete and trash
 
-Deleted items are moved into `.linkdisk-trash` inside the shared folder. That directory is hidden from clients.
+Deleted items are moved into `.linkdir-trash` inside the shared folder. That directory is hidden from clients.
 
 Deleting from a mounted drive also goes to the trash on the sharing computer.
 
@@ -244,7 +244,7 @@ linkdir empty-trash "INVITE"
 
 Restore refuses to overwrite a file that already exists at the original path. Emptying the trash cannot be undone.
 
-The desktop app cannot manage trash yet. Download the CLI binary and run the commands above, or look in `.linkdisk-trash` on the sharing computer.
+The desktop app cannot manage trash yet. Download the CLI binary and run the commands above, or look in `.linkdir-trash` on the sharing computer.
 
 ## Try it on one computer
 
@@ -350,10 +350,10 @@ Current packages are unsigned. After you confirm the download came from a releas
 
 ```bash
 # Windows PowerShell
-$env:LINKDISK_LANG = "zh-CN"
+$env:LINKDIR_LANG = "zh-CN"
 
 # Linux / macOS
-export LINKDISK_LANG=zh-CN
+export LINKDIR_LANG=zh-CN
 ```
 
 In the desktop app, switch language from the top-right menu.
@@ -378,4 +378,4 @@ In the desktop app, switch language from the top-right menu.
 | `linkdir empty-trash <invite>` | Empty the trash |
 | `linkdir --help` | Show help |
 
-Invite arguments can be omitted when `LINKDISK_INVITE` is set.
+Invite arguments can be omitted when `LINKDIR_INVITE` is set.

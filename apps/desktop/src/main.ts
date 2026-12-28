@@ -66,7 +66,6 @@ type MessageState =
 type DesktopView = "share" | "mount";
 
 const viewKey = "linkdir.view";
-const legacyViewKey = "linkdisk.view";
 
 const state = {
   folder: "",
@@ -83,7 +82,7 @@ const state = {
 };
 
 function readSavedView(): DesktopView {
-  const saved = localStorage.getItem(viewKey) ?? localStorage.getItem(legacyViewKey);
+  const saved = localStorage.getItem(viewKey);
   return saved === "mount" ? "mount" : "share";
 }
 

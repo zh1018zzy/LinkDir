@@ -2992,14 +2992,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "91d3c7928816ab9ebef4682f0ade7e64c74f0ecd50428cef4eeaa5aa62155307"
 
 [[package]]
-name = "linkdisk-cli"
+name = "linkdir-cli"
 version = "0.1.2"
 dependencies = [
  "anyhow",
  "clap",
- "linkdisk-core",
- "linkdisk-mount",
- "linkdisk-proto",
+ "linkdir-core",
+ "linkdir-mount",
+ "linkdir-proto",
  "serde_json",
  "tokio",
  "tracing",
@@ -3008,7 +3008,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "linkdisk-core"
+name = "linkdir-core"
 version = "0.1.2"
 dependencies = [
  "hex",
@@ -3016,7 +3016,7 @@ dependencies = [
  "iroh",
  "iroh-tickets",
  "libc",
- "linkdisk-proto",
+ "linkdir-proto",
  "rand 0.8.8",
  "rcgen",
  "rustls",
@@ -3030,15 +3030,15 @@ dependencies = [
 ]
 
 [[package]]
-name = "linkdisk-desktop"
+name = "linkdir-desktop"
 version = "0.1.2"
 dependencies = [
  "cc",
  "jni 0.21.1",
- "linkdisk-core",
- "linkdisk-mobile",
- "linkdisk-mount",
- "linkdisk-proto",
+ "linkdir-core",
+ "linkdir-mobile",
+ "linkdir-mount",
+ "linkdir-proto",
  "ndk-context",
  "serde",
  "serde_json",
@@ -3052,25 +3052,25 @@ dependencies = [
 ]
 
 [[package]]
-name = "linkdisk-mobile"
+name = "linkdir-mobile"
 version = "0.1.2"
 dependencies = [
  "jni 0.21.1",
- "linkdisk-core",
- "linkdisk-proto",
+ "linkdir-core",
+ "linkdir-proto",
  "serde",
  "serde_json",
  "tokio",
 ]
 
 [[package]]
-name = "linkdisk-mount"
+name = "linkdir-mount"
 version = "0.1.2"
 dependencies = [
  "fuser",
  "libc",
- "linkdisk-core",
- "linkdisk-proto",
+ "linkdir-core",
+ "linkdir-proto",
  "thiserror 2.0.24",
  "tokio",
  "tracing",
@@ -3078,7 +3078,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "linkdisk-proto"
+name = "linkdir-proto"
 version = "0.1.2"
 dependencies = [
  "serde",

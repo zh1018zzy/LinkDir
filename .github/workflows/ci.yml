@@ -95,7 +95,7 @@ jobs:
         run: cargo test --workspace --locked
 
       - name: Build CLI
-        run: cargo build --release --locked -p linkdisk-cli
+        run: cargo build --release --locked -p linkdir-cli
 
       - name: Build desktop bundles
         working-directory: apps/desktop
@@ -111,6 +111,6 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: linkdisk-${{ matrix.platform }}
+          name: linkdir-${{ matrix.platform }}
           path: dist-artifacts/*
           if-no-files-found: error

@@ -15,7 +15,7 @@
   ; 跨网连接使用随机 UDP 端口做打洞，按程序放行比固定端口更稳妥。
   ExecWait 'netsh advfirewall firewall delete rule name="LinkDisk WAN"' $1
   ExecWait 'netsh advfirewall firewall delete rule name="LinkDir WAN"' $1
-  ExecWait 'netsh advfirewall firewall add rule name="LinkDir WAN" dir=in action=allow program="$INSTDIR\linkdisk-desktop.exe" enable=yes' $1
+  ExecWait 'netsh advfirewall firewall add rule name="LinkDir WAN" dir=in action=allow program="$INSTDIR\linkdir-desktop.exe" enable=yes' $1
 !macroend
 
 !macro NSIS_HOOK_POSTUNINSTALL

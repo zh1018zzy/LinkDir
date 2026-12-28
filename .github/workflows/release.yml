@@ -104,7 +104,7 @@ jobs:
         run: cargo test --workspace --locked
 
       - name: Build CLI
-        run: cargo build --release --locked -p linkdisk-cli ${{ matrix.rust_target && format('--target {0}', matrix.rust_target) || '' }}
+        run: cargo build --release --locked -p linkdir-cli ${{ matrix.rust_target && format('--target {0}', matrix.rust_target) || '' }}
 
       - name: Build desktop bundles
         working-directory: apps/desktop
@@ -121,7 +121,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: linkdisk-${{ matrix.platform }}
+          name: linkdir-${{ matrix.platform }}
           path: dist-artifacts/*
           if-no-files-found: error
 
@@ -201,7 +201,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: linkdisk-android-apk
+          name: linkdir-android-apk
           path: dist-artifacts/*
           if-no-files-found: error
 
@@ -238,7 +238,7 @@ jobs:
         run: npx tauri ios init --ci
 
       - name: Build mobile static library
-        run: cargo build --release --locked -p linkdisk-mobile --target aarch64-apple-ios
+        run: cargo build --release --locked -p linkdir-mobile --target aarch64-apple-ios
 
       - name: Apply mobile file providers
         run: bash ./scripts/apply-mobile-overlay.sh
@@ -258,7 +258,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: linkdisk-ios
+          name: linkdir-ios
           path: dist-artifacts/*
           if-no-files-found: error
 

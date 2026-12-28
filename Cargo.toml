@@ -1,11 +1,11 @@
 [workspace]
 resolver = "2"
 members = [
-    "crates/linkdisk-proto",
-    "crates/linkdisk-core",
-    "crates/linkdisk-mount",
-    "crates/linkdisk-mobile",
-    "crates/linkdisk-cli",
+    "crates/linkdir-proto",
+    "crates/linkdir-core",
+    "crates/linkdir-mount",
+    "crates/linkdir-mobile",
+    "crates/linkdir-cli",
     "apps/desktop/src-tauri",
 ]
 
@@ -13,7 +13,7 @@ members = [
 version = "0.1.2"
 edition = "2021"
 license = "Apache-2.0"
-repository = "https://github.com/zh1018zzy/LinkDisk"
+repository = "https://github.com/zh1018zzy/LinkDir"
 rust-version = "1.91"
 
 [workspace.dependencies]
@@ -27,7 +27,7 @@ thiserror = "2"
 tokio = { version = "1", features = ["full"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
-linkdisk-proto = { path = "crates/linkdisk-proto" }
-linkdisk-core = { path = "crates/linkdisk-core" }
-linkdisk-mount = { path = "crates/linkdisk-mount" }
-linkdisk-mobile = { path = "crates/linkdisk-mobile" }
+linkdir-proto = { path = "crates/linkdir-proto" }
+linkdir-core = { path = "crates/linkdir-core" }
+linkdir-mount = { path = "crates/linkdir-mount" }
+linkdir-mobile = { path = "crates/linkdir-mobile" }

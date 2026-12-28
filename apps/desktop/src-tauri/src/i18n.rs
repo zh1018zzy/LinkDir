@@ -11,7 +11,7 @@ fn env_locale(key: &str) -> Option<String> {
 }
 
 pub fn detect_locale() -> String {
-    if let Some(locale) = env_locale("LINKDIR_LANG").or_else(|| env_locale("LINKDISK_LANG")) {
+    if let Some(locale) = env_locale("LINKDIR_LANG") {
         return locale;
     }
     for key in ["LC_ALL", "LC_MESSAGES", "LANG"] {

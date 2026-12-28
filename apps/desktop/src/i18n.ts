@@ -11,7 +11,6 @@ const dictionaries: Record<Locale, Dictionary> = {
 };
 
 const storageKey = "linkdir.locale";
-const legacyStorageKey = "linkdisk.locale";
 
 let currentLocale: Locale = detectLocale();
 
@@ -65,6 +64,6 @@ function hasKey(key: string): boolean {
 }
 
 function readSavedLocale(): Locale | null {
-  const saved = localStorage.getItem(storageKey) ?? localStorage.getItem(legacyStorageKey);
+  const saved = localStorage.getItem(storageKey);
   return saved === "zh-CN" || saved === "en" ? saved : null;
 }

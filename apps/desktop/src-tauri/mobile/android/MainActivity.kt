@@ -1,4 +1,4 @@
-package app.linkdisk.desktop
+package app.linkdir.desktop
 
 import android.os.Bundle
 import android.webkit.WebView

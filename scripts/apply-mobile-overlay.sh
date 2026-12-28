@@ -14,7 +14,7 @@ if [[ -d "$ANDROID/app/src/main" ]]; then
     cp -R "$ANDROID_ICONS/." "$ANDROID/app/src/main/res/"
     echo "applied Android launcher icons"
   fi
-  DEST="$ANDROID/app/src/main/java/app/linkdisk/desktop"
+  DEST="$ANDROID/app/src/main/java/app/linkdir/desktop"
   mkdir -p "$DEST"
   cp "$MOBILE/android/"*.kt "$DEST/"
   MANIFEST="$ANDROID/app/src/main/AndroidManifest.xml"
@@ -42,11 +42,11 @@ for permission in permissions:
             f'    <uses-permission android:name="{permission}" />\n    <application',
             1,
         )
-if "LinkDiskDocumentsProvider" not in text:
+if "LinkDirDocumentsProvider" not in text:
     provider = """
         <provider
-            android:name=".LinkDiskDocumentsProvider"
-            android:authorities="app.linkdisk.desktop.documents"
+            android:name=".LinkDirDocumentsProvider"
+            android:authorities="app.linkdir.desktop.documents"
             android:exported="true"
             android:grantUriPermissions="true"
             android:permission="android.permission.MANAGE_DOCUMENTS">
@@ -56,11 +56,11 @@ if "LinkDiskDocumentsProvider" not in text:
         </provider>
 """
     text = text.replace("</application>", provider + "\n    </application>", 1)
-if "LinkDiskOpenProvider" not in text:
+if "LinkDirOpenProvider" not in text:
     opener = """
         <provider
-            android:name=".LinkDiskOpenProvider"
-            android:authorities="app.linkdisk.desktop.open"
+            android:name=".LinkDirOpenProvider"
+            android:authorities="app.linkdir.desktop.open"
             android:exported="false"
             android:grantUriPermissions="true" />
 """
@@ -75,25 +75,25 @@ if "<queries>" not in text:
     </queries>
 """
     text = text.replace("<application", queries + "\n    <application", 1)
-if "LinkDiskShareService" not in text:
+if "LinkDirShareService" not in text:
     service = """
         <service
-            android:name=".LinkDiskShareService"
+            android:name=".LinkDirShareService"
             android:exported="false"
             android:foregroundServiceType="dataSync"
             android:stopWithTask="false" />
         <activity
-            android:name=".LinkDiskFolderPickerActivity"
+            android:name=".LinkDirFolderPickerActivity"
             android:exported="false"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
         <activity
-            android:name=".LinkDiskPermissionActivity"
+            android:name=".LinkDirPermissionActivity"
             android:exported="false"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 """
     text = text.replace("</application>", service + "\n    </application>", 1)
-if 'android:name=".LinkDiskApp"' not in text:
-    text = text.replace("<application", '<application\n        android:name=".LinkDiskApp"', 1)
+if 'android:name=".LinkDirApp"' not in text:
+    text = text.replace("<application", '<application\n        android:name=".LinkDirApp"', 1)
 if "android:requestLegacyExternalStorage" not in text:
     text = text.replace("<application", '<application\n        android:requestLegacyExternalStorage="true"', 1)
 path.write_text(text, encoding="utf-8")
@@ -108,14 +108,14 @@ if [[ -d "$IOS" ]]; then
     cp "$IOS_ICONS/"*.png "$IOS_SET/"
     echo "applied iOS app icons"
   fi
-  DEST="$IOS/LinkDiskFileProvider"
+  DEST="$IOS/LinkDirFileProvider"
   mkdir -p "$DEST"
-  cp "$MOBILE/ios/LinkDiskFileProvider.swift" "$DEST/"
+  cp "$MOBILE/ios/LinkDirFileProvider.swift" "$DEST/"
   cp "$MOBILE/ios/Info.plist" "$DEST/"
   python3 - "$IOS" <<'PY'
 import pathlib, sys
 root = pathlib.Path(sys.argv[1])
-group = "group.app.linkdisk.desktop"
+group = "group.app.linkdir.desktop"
 entitlements = f"""<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -127,7 +127,7 @@ entitlements = f"""<?xml version="1.0" encoding="UTF-8"?>
 </dict>
 </plist>
 """
-(root / "LinkDiskFileProvider" / "LinkDiskFileProvider.entitlements").write_text(entitlements, encoding="utf-8")
+(root / "LinkDirFileProvider" / "LinkDirFileProvider.entitlements").write_text(entitlements, encoding="utf-8")
 for path in root.rglob("*.entitlements"):
     text = path.read_text(encoding="utf-8")
     if group in text:
@@ -143,24 +143,24 @@ for path in root.rglob("*.entitlements"):
 project = root / "project.yml"
 if project.exists():
     text = project.read_text(encoding="utf-8")
-    if "LinkDiskFileProvider:" not in text:
+    if "LinkDirFileProvider:" not in text:
         text += """
-  LinkDiskFileProvider:
+  LinkDirFileProvider:
     type: app-extension
     platform: iOS
     sources:
-      - path: LinkDiskFileProvider
+      - path: LinkDirFileProvider
     info:
-      path: LinkDiskFileProvider/Info.plist
+      path: LinkDirFileProvider/Info.plist
     entitlements:
-      path: LinkDiskFileProvider/LinkDiskFileProvider.entitlements
+      path: LinkDirFileProvider/LinkDirFileProvider.entitlements
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: app.linkdisk.desktop.fileprovider
-        PRODUCT_NAME: LinkDiskFileProvider
+        PRODUCT_BUNDLE_IDENTIFIER: app.linkdir.desktop.fileprovider
+        PRODUCT_NAME: LinkDirFileProvider
         IPHONEOS_DEPLOYMENT_TARGET: "16.0"
-        INFOPLIST_FILE: LinkDiskFileProvider/Info.plist
-        CODE_SIGN_ENTITLEMENTS: LinkDiskFileProvider/LinkDiskFileProvider.entitlements
+        INFOPLIST_FILE: LinkDirFileProvider/Info.plist
+        CODE_SIGN_ENTITLEMENTS: LinkDirFileProvider/LinkDirFileProvider.entitlements
         LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks"
         LIBRARY_SEARCH_PATHS:
           - $(inherited)
@@ -173,7 +173,7 @@ if project.exists():
       - sdk: Network.framework
       - sdk: Security.framework
       - sdk: libresolv.tbd
-      - framework: liblinkdisk_mobile.a
+      - framework: liblinkdir_mobile.a
         embed: false
 """
         # 把扩展嵌进主应用。
@@ -181,9 +181,9 @@ if project.exists():
         start = text.find(marker)
         needle = "    dependencies:\n"
         index = text.find(needle, start if start != -1 else 0)
-        if index != -1 and "target: LinkDiskFileProvider" not in text:
+        if index != -1 and "target: LinkDirFileProvider" not in text:
             insert_at = index + len(needle)
-            text = text[:insert_at] + "      - target: LinkDiskFileProvider\n        embed: true\n" + text[insert_at:]
+            text = text[:insert_at] + "      - target: LinkDirFileProvider\n        embed: true\n" + text[insert_at:]
         # 主应用最终链接 libapp.a 时，Xcode 不会自动带上 Rust 依赖需要的系统库。
         start = text.find(marker)
         index = text.find(needle, start if start != -1 else 0)
@@ -219,11 +219,11 @@ if project.exists():
         )
         project.write_text(text, encoding="utf-8")
 PY
-  MOBILE_LIB="$ROOT/target/aarch64-apple-ios/release/liblinkdisk_mobile.a"
+  MOBILE_LIB="$ROOT/target/aarch64-apple-ios/release/liblinkdir_mobile.a"
   if [[ -f "$MOBILE_LIB" ]]; then
     for CONFIG in debug release; do
       mkdir -p "$IOS/Externals/arm64/$CONFIG"
-      cp "$MOBILE_LIB" "$IOS/Externals/arm64/$CONFIG/liblinkdisk_mobile.a"
+      cp "$MOBILE_LIB" "$IOS/Externals/arm64/$CONFIG/liblinkdir_mobile.a"
     done
   fi
   if command -v xcodegen >/dev/null 2>&1 && [[ -f "$IOS/project.yml" ]]; then

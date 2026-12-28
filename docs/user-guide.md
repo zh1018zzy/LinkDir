@@ -39,7 +39,7 @@
 
 ## 安装
 
-从 [GitHub Releases](https://github.com/zh1018zzy/LinkDisk/releases) 下载对应文件。每个桌面系统都有桌面安装包和命令行程序。桌面安装包只安装图形界面。查看、还原、清空回收站目前要用命令行程序。
+从 [GitHub Releases](https://github.com/zh1018zzy/LinkDir/releases) 下载对应文件。每个桌面系统都有桌面安装包和命令行程序。桌面安装包只安装图形界面。查看、还原、清空回收站目前要用命令行程序。
 
 | 系统 | 桌面安装包 | 命令行程序 |
 | --- | --- | --- |
@@ -155,10 +155,10 @@ linkdir mount "邀请码" ~/mnt/linkdir
 
 ```bash
 # Windows PowerShell
-$env:LINKDISK_INVITE = "邀请码"
+$env:LINKDIR_INVITE = "邀请码"
 
 # Linux / macOS
-export LINKDISK_INVITE="邀请码"
+export LINKDIR_INVITE="邀请码"
 ```
 
 之后可以直接：
@@ -232,7 +232,7 @@ linkdir mv "邀请码" docs/notes.txt docs/archive/notes.txt
 
 ## 删除和回收站
 
-删除不会立刻从共享端磁盘上消失，而是进入共享文件夹里的 `.linkdisk-trash`。这个目录对访问端隐藏。
+删除不会立刻从共享端磁盘上消失，而是进入共享文件夹里的 `.linkdir-trash`。这个目录对访问端隐藏。
 
 挂载后在资源管理器或 Finder 里删除，同样会进入共享端回收站。
 
@@ -246,7 +246,7 @@ linkdir empty-trash "邀请码"
 
 `trash` 会列出编号、原路径和名称。还原时如果原来的路径已经有同名文件，会拒绝覆盖。清空回收站后不能再还原。
 
-桌面端目前不能直接管理回收站，需要下载命令行程序后执行上面的命令，或到共享端文件夹里查看 `.linkdisk-trash`。
+桌面端目前不能直接管理回收站，需要下载命令行程序后执行上面的命令，或到共享端文件夹里查看 `.linkdir-trash`。
 
 ## 本机自己试一次
 
@@ -354,10 +354,10 @@ linkdir empty-trash "邀请码"
 
 ```bash
 # Windows PowerShell
-$env:LINKDISK_LANG = "zh-CN"
+$env:LINKDIR_LANG = "zh-CN"
 
 # Linux / macOS
-export LINKDISK_LANG=zh-CN
+export LINKDIR_LANG=zh-CN
 ```
 
 桌面端在窗口右上角切换语言即可。
@@ -382,4 +382,4 @@ export LINKDISK_LANG=zh-CN
 | `linkdir empty-trash <邀请码>` | 清空回收站 |
 | `linkdir --help` | 查看帮助 |
 
-邀请码参数都可以省略，改为读取环境变量 `LINKDISK_INVITE`。
+邀请码参数都可以省略，改为读取环境变量 `LINKDIR_INVITE`。
