@@ -136,6 +136,7 @@ pub fn mount_windows(
         .case_preserved_names(true)
         .unicode_on_disk(true)
         .persistent_acls(false)
+        .read_only_volume(!share.writable)
         .filesystem_name("LinkDir");
 
     let context = MountFs {
@@ -189,7 +190,7 @@ impl MountFs {
         // 远程 IO 必须有上限，避免回调永不返回，把资源管理器乃至整机拖死。
         self.runtime
             .block_on(async {
-                tokio::time::timeout(std::time::Duration::from_secs(15), fut)
+                tokio::time::timeout(std::time::Duration::from_secs(25), fut)
                     .await
                     .map_err(|_| {
                         linkdir_core::CoreError::protocol(
@@ -255,7 +256,7 @@ impl FileSystemContext for MountFs {
         if create_options & FILE_DIRECTORY_FILE != 0 && !entry.is_dir {
             return Err(FspError::NTSTATUS(STATUS_NOT_A_DIRECTORY));
         }
-        let write = !entry.is_dir && wants_write(granted_access);
+        let write = self.share.writable && !entry.is_dir && wants_write(granted_access);
         let handle = if entry.is_dir {
             None
         } else {
@@ -533,7 +534,7 @@ fn to_fsp(err: CoreError) -> FspError {
         ErrorCode::AlreadyExists => STATUS_OBJECT_NAME_COLLISION,
         ErrorCode::IsADirectory => STATUS_FILE_IS_A_DIRECTORY,
         ErrorCode::NotADirectory => STATUS_NOT_A_DIRECTORY,
-        ErrorCode::Unauthorized => STATUS_ACCESS_DENIED,
+        ErrorCode::Unauthorized | ErrorCode::ReadOnly => STATUS_ACCESS_DENIED,
         ErrorCode::InvalidPath | ErrorCode::InvalidRequest => STATUS_INVALID_PARAMETER,
         ErrorCode::Locked | ErrorCode::Conflict => STATUS_SHARING_VIOLATION,
         ErrorCode::WouldBlock => STATUS_LOCK_NOT_GRANTED,

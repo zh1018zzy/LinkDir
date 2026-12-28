@@ -31,12 +31,12 @@ Install LinkDir on both devices. Sharing alone does not need a mount driver. Mou
 
 Also note:
 
-- Use the same version on both sides. An older invite may not connect to a newer release
+- Use the same version on both sides. An older share code may not connect to a newer release
 - The desktop app and Android check for a new version after opening. You can install it in the app, or skip that version
 - On the same network, allow LinkDir through the firewall on the sharing computer. The Windows installer opens the ports it needs
 - On different networks, both sides need internet access. Some office networks block this kind of connection, so it may be slow or fail
 
-Current packages are not code-signed for Windows or macOS. Windows may show a SmartScreen prompt. On macOS, allow the app in Privacy & Security.
+Windows and macOS packages are signed when signing certificates are configured. Until then, Windows may show a SmartScreen prompt, and macOS needs the app allowed in Privacy & Security.
 
 ## Install
 
@@ -72,7 +72,7 @@ Later commands in this guide use `linkdir`. On Windows, if you did not rename th
 
 ## Updates
 
-The desktop app, Android, and iPhone check GitHub for the latest version after opening. The current version is shown at the bottom of the window, and you can tap Check for updates.
+The desktop app, Android, and iPhone check GitHub for the latest version after opening. The current version is shown next to the app name, and you can tap Check for updates at the bottom of the window.
 
 - Windows, macOS, and the Linux AppImage: after you confirm, the app downloads, installs, and reopens
 - Linux installed from a `.deb` or `.rpm`: the app downloads the matching new package and opens it
@@ -93,19 +93,20 @@ This is the usual path.
 
 1. Open LinkDir and click **Share**
 2. Choose the folder to share
-3. Click **Start sharing**
-4. Copy the invite under **Send this** and send it to the other device
+3. Choose **Can edit** or **Read only**
+4. Click **Start sharing**
+5. Copy the share code under **Send this** and send it to the other device
 
 On the same network, open **Other same-network addresses** and pick one the other computer can reach.
 
-When someone connects, the window shows the device name and where it connected from. A file being edited is shown. **Disconnect** drops one device. That device needs to connect again; the same invite still works.
+When someone connects, the window shows the device name and where it connected from. A file being edited is shown. **Disconnect** drops one device. That device needs to connect again; the same share code still works.
 
 Closing the window does not stop sharing. The app stays in the tray. Stop sharing from the window or the tray menu. If devices are still connected, the app asks for confirmation first. To quit completely, choose **Quit** in the tray.
 
 ### On the other computer
 
 1. Open LinkDir and click **Connect**
-2. Paste the invite
+2. Paste the share code
 3. Choose a mount location:
    - Windows: pick a free drive letter
    - Linux / macOS: pick an empty folder
@@ -125,8 +126,8 @@ Android can share a folder on the phone and open a folder shared by someone else
 
 1. Open LinkDir and tap **Share**
 2. Allow all-files access when asked
-3. Choose the folder and tap **Start sharing**
-4. Copy the invite and send it
+3. Choose the folder, pick whether the other device can edit, then tap **Start sharing**
+4. Copy the share code and send it
 
 While sharing, the notification shade shows that LinkDir is sharing. Do not force-stop the app, or the other side will disconnect. Tap **Stop sharing** when you are done.
 
@@ -134,9 +135,9 @@ Share an ordinary folder on internal storage. Do not share the whole phone stora
 
 ### Open a shared folder
 
-1. The other side starts sharing and copies the invite
+1. The other side starts sharing and copies the share code
 2. Open LinkDir on the phone. On Android, tap **Connect**. On iPhone, the open page is already shown
-3. Paste the invite and tap **Connect**
+3. Paste the share code and tap **Connect**
 4. Open folders and files from the list
 5. You can also find LinkDir in the system Files app
 
@@ -173,7 +174,7 @@ linkdir mount "INVITE" ~/mnt/linkdir
 
 Press `Ctrl+C` to unmount.
 
-Invite codes are long. You can store one in the environment:
+Share codes are long. You can store one in the environment:
 
 ```bash
 # Windows PowerShell
@@ -190,11 +191,11 @@ linkdir ls
 linkdir mount
 ```
 
-## Which invite code to use
+## Which share code to use
 
-A share usually prints two kinds of invite.
+A share usually prints two kinds of share code.
 
-**Cross-network invite**, starting with `iroh:`:
+**Cross-network share code**, starting with `iroh:`:
 
 ```text
 iroh:...
@@ -202,19 +203,19 @@ iroh:...
 
 Use this when the devices are not on the same network. LinkDir tries a direct connection first, then a relay. The relay cannot read the files. After mounting, both the share list and the mount side show whether the current route is direct or relayed, plus latency. The route may start on a relay and switch to direct after hole punching succeeds.
 
-**LAN invite**:
+**LAN share code**:
 
 ```text
 192.168.1.8:17420#...#...
 ```
 
-Use this on the same network. It is usually faster. Copy the whole string. The last part confirms you reached the computer that created the invite. An address and port alone will not connect.
+Use this on the same network. It is usually faster. Copy the whole string. The last part confirms you reached the computer that created the share code. An address and port alone will not connect.
 
 Suggested order:
 
 1. Check whether both devices are on the same LAN
-2. If they are, use a LAN invite with an address the other computer can reach, not `127.0.0.1`
-3. If they are not, use the `iroh:` invite
+2. If they are, use a LAN share code with an address the other computer can reach, not `127.0.0.1`
+3. If they are not, use the `iroh:` share code
 4. If the computer has several adapters, virtual machine NICs, or a Tailscale address, pick the one the other device can actually reach
 
 `127.0.0.1` is only for testing on the sharing computer itself.
@@ -271,8 +272,8 @@ The desktop app cannot manage trash yet. Download the CLI binary and run the com
 ## Try it on one computer
 
 1. Create a test folder with a text file
-2. Start sharing and copy the LAN invite that begins with `127.0.0.1`
-3. In another terminal, run `linkdir ls "INVITE"`, or paste the invite into the same desktop window and mount it
+2. Start sharing and copy the LAN share code that begins with `127.0.0.1`
+3. In another terminal, run `linkdir ls "SHARE_CODE"`, or paste the share code into the same desktop window and mount it
 
 Use `127.0.0.1` only for this local test. Do not send that address to another device.
 
@@ -283,8 +284,8 @@ Use `127.0.0.1` only for this local test. Do not send that address to another de
 | See who is connected | The **Connected** list on the share card, including direct or relay | The share terminal refreshes the list; you can also type `sessions` |
 | See the current route | After mounting, look at **Current route** | The mount terminal prints it, and prints again if the route changes |
 | Disconnect one device | Click **Disconnect** next to that device | Type `kick <id>` |
-| Stop sharing | Click **Stop sharing**, or use the tray menu; confirm if devices are connected | Press `Ctrl+C` in the share terminal |
-| Unmount | Click **Unmount**, or use the tray menu | Press `Ctrl+C` in the mount terminal |
+| Stop sharing | Click **Stop sharing**, or use the tray menu; confirm if devices are connected. The tray item is disabled when nothing is shared | Press `Ctrl+C` in the share terminal |
+| Unmount | Click **Unmount**, or use the tray menu. The tray item is disabled when nothing is mounted | Press `Ctrl+C` in the mount terminal |
 | Close the window only | Sharing and mounting continue | Not applicable |
 | Quit completely | Choose **Quit** in the tray | Stop sharing and unmount first |
 
@@ -294,36 +295,37 @@ If the sharing side stops first, open files on the other computer will start fai
 
 ### How permissions work
 
-After sharing starts, a device without the invite cannot get in.
+After sharing starts, a device without the share code cannot get in.
 
-Anyone with the full invite can read and write that one folder: open, edit, create, rename, delete, and restore or empty the trash. There are no accounts and no read-only mode. The same invite can be used by more than one person at the same time.
+When you start sharing, choose whether the other device can edit. A writable share code lets them open, edit, create, rename, delete, and restore or empty the trash. A read-only share code lets them list and open files only. There are no accounts. The same share code can be used by more than one person at the same time.
 
 The other person can see only the folder you chose, not anything outside it. The trash does not appear in the ordinary file list.
 
 Files are read and written with the permissions of the user logged in on the sharing computer. A file that computer cannot open also cannot be opened remotely.
 
-You can disconnect the current visit, but anyone who still has the invite can connect again. To cut off access completely, stop sharing. After you start sharing again, send the new invite.
+You can disconnect the current visit, but anyone who still has the share code can connect again. To cut off access completely, stop sharing. After you start sharing again, send the new share code.
 
 ### Is transfer encrypted
 
-Files are encrypted while they travel between devices. An invite sent through chat or email is plain text, so send it only to people you trust.
+Files are encrypted while they travel between devices. A share code sent through chat or email is plain text, so send it only to people you trust.
 
-A same-network invite also checks that you reached the computer that created it. An incomplete copy, or a share that was started again, will not connect.
+A same-network share code also checks that you reached the computer that created it. An incomplete copy, or a share that was started again, will not connect.
 
 When the devices are on different networks, the connection may pass through a relay. The relay cannot read the files, but it may see that a connection happened.
 
 Files on disk stay as they are. LinkDir encrypts the transfer. It does not add another password to the shared folder.
 
-Do not post invite codes publicly. Stop sharing when finished. Share only folders you are willing to let the other person read and change. Do not share a whole disk, home directory, or system folder.
+Do not post share codes publicly. Stop sharing when finished. Share only folders you are willing to let the other person read and change. Do not share a whole disk, home directory, or system folder.
 
 ## Current limits
 
 - One shared folder at a time; the desktop app mounts one location at a time
-- No accounts. Access means “has the invite code”
+- No accounts. Access means “has the share code”. Choose read-only or edit when you start sharing
+- A short network drop is retried automatically. If the sharing computer sleeps, goes offline, or quits LinkDir, access still stops
 - Only one device should edit a file at a time. If another device tries to change it, the file is reported as in use. Wait until the other device closes the file, then save
 - If the sharing computer changes a file while a remote device is writing it, later remote saves fail so the local edit is not overwritten
 - If a command-line upload or phone write-back finds that the original file has changed, the local content is saved as `name (conflict).ext`
-- Access stops if the sharing computer sleeps, goes offline, or quits LinkDir
+- Access stops if the sharing computer sleeps, goes offline, or quits LinkDir. A brief drop on the visiting side is retried
 - Different networks need internet access. If an office network blocks the connection, it may be slow or fail
 - The desktop app cannot manage trash yet
 
@@ -332,9 +334,9 @@ Do not post invite codes publicly. Stop sharing when finished. Share only folder
 **The other computer cannot connect**
 
 - Confirm LinkDir is still sharing and the computer is awake
-- Confirm the invite was copied in full
+- Confirm the share code was copied in full
 - On a LAN, try the address the other computer can reach and check the firewall
-- On different networks, confirm both sides can reach the internet. If an office network blocks the connection, try the same-network invite or another network
+- On different networks, confirm both sides can reach the internet. If an office network blocks the connection, try the same-network share code or another network
 - Both sides need the same LinkDir version
 
 **Windows cannot mount a drive letter**
@@ -351,11 +353,11 @@ Do not post invite codes publicly. Stop sharing when finished. Share only folder
 
 **Certificate fingerprint mismatch**
 
-The same-network invite was copied incompletely, or sharing was started again. Copy the latest invite.
+The same-network share code was copied incompletely, or sharing was started again. Copy the latest share code.
 
-**Invalid invite**
+**Invalid share code**
 
-The invite is wrong, or sharing was stopped and started again. Ask for a new invite.
+The share code is wrong, or sharing was stopped and started again. Ask for a new share code.
 
 **The file is being edited on another device**
 
@@ -363,11 +365,11 @@ Another device already has the file open and is changing it. Wait until that dev
 
 **Mounted files open slowly**
 
-When the devices are on different networks and a direct connection fails, files travel through a relay and large files are slower. Check the current route on the mount side or the share list. If it says **Relay**, the direct path has not come up yet. Prefer the same-network invite when both devices are on the same network.
+When the devices are on different networks and a direct connection fails, files travel through a relay and large files are slower. Check the current route on the mount side or the share list. If it says **Relay**, the direct path has not come up yet. Prefer the same-network share code when both devices are on the same network.
 
 **Antivirus or SmartScreen blocks the app**
 
-Current packages are unsigned. After you confirm the download came from a release page you trust, choose to run it anyway.
+If this build is unsigned, Windows may say the publisher is unknown. After you confirm the download came from a release page you trust, choose to run it anyway.
 
 **The CLI is in English and I want Chinese**
 
@@ -385,21 +387,22 @@ In the desktop app, switch language from the top-right menu.
 
 | Command | Meaning |
 | --- | --- |
-| `linkdir share <dir>` | Share a folder and print invite codes |
+| `linkdir share <dir>` | Share a folder and print share codes |
+| `linkdir share <dir> --read-only` | Share a folder as read only |
 | `linkdir share <dir> --port 17420` | Choose the LAN port |
-| `linkdir mount <invite> [location]` | Mount as a drive letter on Windows, or a folder on Linux / macOS |
-| `linkdir ls <invite> [path]` | List a directory |
-| `linkdir stat <invite> <path>` | Show file information |
-| `linkdir cat <invite> <path>` | Print file contents |
-| `linkdir get <invite> <remote> [local]` | Download a file |
-| `linkdir put <invite> <local> [remote]` | Upload and overwrite a remote file |
-| `linkdir mkdir <invite> <path>` | Create a directory |
-| `linkdir mv <invite> <from> <to>` | Rename or move |
-| `linkdir rm <invite> <path>` | Move a path to the share trash |
-| `linkdir trash <invite>` | List the trash |
-| `linkdir restore <invite> <id>` | Restore one trash item |
-| `linkdir empty-trash <invite>` | Empty the trash |
+| `linkdir mount <share code> [location]` | Mount as a drive letter on Windows, or a folder on Linux / macOS |
+| `linkdir ls <share code> [path]` | List a directory |
+| `linkdir stat <share code> <path>` | Show file information |
+| `linkdir cat <share code> <path>` | Print file contents |
+| `linkdir get <share code> <remote> [local]` | Download a file |
+| `linkdir put <share code> <local> [remote]` | Upload and overwrite a remote file |
+| `linkdir mkdir <share code> <path>` | Create a directory |
+| `linkdir mv <share code> <from> <to>` | Rename or move |
+| `linkdir rm <share code> <path>` | Move a path to the share trash |
+| `linkdir trash <share code>` | List the trash |
+| `linkdir restore <share code> <id>` | Restore one trash item |
+| `linkdir empty-trash <share code>` | Empty the trash |
 | `linkdir update` | Check whether a new version is available |
 | `linkdir --help` | Show help |
 
-Invite arguments can be omitted when `LINKDIR_INVITE` is set.
+Share-code arguments can be omitted when `LINKDIR_INVITE` is set.

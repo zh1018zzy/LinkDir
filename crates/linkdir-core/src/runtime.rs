@@ -61,6 +61,10 @@ impl ShareRuntime {
         self.wan.is_some()
     }
 
+    pub fn writable(&self) -> bool {
+        self.config.writable
+    }
+
     pub fn sessions(&self) -> Vec<AccessSession> {
         self.config.access_sessions()
     }

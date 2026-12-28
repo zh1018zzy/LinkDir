@@ -24,6 +24,7 @@ pub struct Client {
     pub share_name: String,
     pub client_id: String,
     pub lease_ttl_ms: u64,
+    pub writable: bool,
 }
 
 impl Client {
@@ -72,6 +73,7 @@ impl Client {
             Message::HelloOk {
                 share_name,
                 lease_ttl_ms,
+                writable,
                 ..
             } => Ok(Self {
                 stream,
@@ -83,6 +85,7 @@ impl Client {
                 } else {
                     lease_ttl_ms
                 },
+                writable,
             }),
             Message::Err { code, message } => Err(CoreError::protocol(code, message)),
             other => Err(CoreError::Other(format!("握手响应异常: {other:?}"))),

@@ -71,6 +71,7 @@ pub struct ClientStatus {
     pub invite: String,
     pub path: String,
     pub rtt_ms: Option<u32>,
+    pub writable: bool,
 }
 
 fn runtime() -> &'static Runtime {
@@ -114,6 +115,11 @@ pub fn connect(raw: &str) -> Result<ClientStatus, String> {
         invite: raw.to_string(),
         path: link.path,
         rtt_ms: link.rtt_ms,
+        writable: state
+            .share
+            .as_ref()
+            .map(|share| share.writable)
+            .unwrap_or(true),
     })
 }
 
@@ -132,6 +138,11 @@ pub fn restore() -> Result<ClientStatus, String> {
                 invite: state.invite.clone(),
                 path: link.path,
                 rtt_ms: link.rtt_ms,
+                writable: state
+                    .share
+                    .as_ref()
+                    .map(|share| share.writable)
+                    .unwrap_or(true),
             });
         }
         state.storage_dir.as_ref().map(|dir| invite_file(dir))
@@ -176,6 +187,26 @@ pub fn status() -> ClientStatus {
         } else {
             None
         },
+        writable: share_writable(),
+    }
+}
+
+/// 当前共享是否允许修改。未连接时按可读写处理，系统文件入口据此隐藏写操作。
+pub fn share_writable() -> bool {
+    STATE
+        .lock()
+        .expect("手机会话锁")
+        .share
+        .as_ref()
+        .map(|share| share.writable)
+        .unwrap_or(true)
+}
+
+fn require_writable() -> Result<(), String> {
+    if share_writable() {
+        Ok(())
+    } else {
+        Err("read_only".into())
     }
 }
 

@@ -1,4 +1,4 @@
-//! LinkDir 命令行：共享目录、用邀请码访问远程文件，以及挂载成本地盘符。
+//! LinkDir 命令行：共享目录、用共享码访问远程文件，以及挂载成本地盘符。
 
 mod i18n;
 
@@ -34,9 +34,12 @@ enum Command {
         /// 监听端口
         #[arg(long, default_value_t = DEFAULT_PORT)]
         port: u16,
-        /// 固定邀请码 token；不填则自动生成
+        /// 固定共享码 token；不填则自动生成
         #[arg(long)]
         token: Option<String>,
+        /// 只读共享。对方可以打开，不能修改。
+        #[arg(long)]
+        read_only: bool,
     },
     /// 列出远程目录
     Ls {
@@ -129,7 +132,12 @@ async fn main() -> Result<()> {
         .init();
 
     match parse_cli().command {
-        Command::Share { path, port, token } => share(path, port, token).await,
+        Command::Share {
+            path,
+            port,
+            token,
+            read_only,
+        } => share(path, port, token, read_only).await,
         Command::Ls { invite, path } => {
             let mut client = connect(&invite).await?;
             let entries = client.list(&path).await.map_err(localize_error)?;
@@ -280,6 +288,7 @@ fn localize_cli(command: &mut clap::Command) {
                 .mut_arg("path", |arg| arg.help(t("cli.share.path")))
                 .mut_arg("port", |arg| arg.help(t("cli.share.port")))
                 .mut_arg("token", |arg| arg.help(t("cli.share.token")))
+                .mut_arg("read_only", |arg| arg.help(t("cli.share.readOnly")))
         })
         .mut_subcommand("ls", |sub| sub.about(t("cli.ls")))
         .mut_subcommand("stat", |sub| sub.about(t("cli.stat")))
@@ -348,7 +357,7 @@ fn normalize_mountpoint(input: &str) -> String {
     trimmed.to_string()
 }
 
-async fn share(path: PathBuf, port: u16, token: Option<String>) -> Result<()> {
+async fn share(path: PathBuf, port: u16, token: Option<String>, read_only: bool) -> Result<()> {
     if !path.exists() {
         bail!(
             "{}",
@@ -356,7 +365,8 @@ async fn share(path: PathBuf, port: u16, token: Option<String>) -> Result<()> {
         );
     }
     let token = token.unwrap_or_else(generate_token);
-    let config = ShareConfig::new(path, token, port).map_err(localize_error)?;
+    let mut config = ShareConfig::new(path, token, port).map_err(localize_error)?;
+    config.writable = !read_only;
     let runtime = ShareRuntime::start(config.clone())
         .await
         .with_context(|| t("cli.shareStartFailed"))?;
@@ -373,6 +383,14 @@ async fn share(path: PathBuf, port: u16, token: Option<String>) -> Result<()> {
             "cli.listenPort",
             &[("port", &runtime.tcp_addr().port().to_string())]
         )
+    );
+    println!(
+        "{}",
+        if runtime.writable() {
+            t("cli.shareWritable")
+        } else {
+            t("cli.shareReadOnly")
+        }
     );
     if runtime.wan_ready() {
         println!("{}", t("cli.wanInvite"));

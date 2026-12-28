@@ -15,7 +15,7 @@ use serde::Serialize;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 use tauri::image::Image;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
-use tauri::menu::{Menu, MenuItem};
+use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -59,6 +59,7 @@ struct ShareStatus {
     path: Option<String>,
     invites: Vec<String>,
     sessions: Vec<AccessSession>,
+    writable: bool,
 }
 
 #[derive(Serialize)]
@@ -87,6 +88,7 @@ struct AppStatus {
     client_share_name: Option<String>,
     client_path: Option<String>,
     client_rtt_ms: Option<u32>,
+    client_writable: bool,
 }
 
 #[tauri::command]
@@ -107,6 +109,11 @@ async fn get_status(state: tauri::State<'_, AppState>) -> Result<AppStatus, Stri
                     .as_ref()
                     .map(|item| item.runtime.sessions())
                     .unwrap_or_default(),
+                writable: inner
+                    .share
+                    .as_ref()
+                    .map(|item| item.runtime.writable())
+                    .unwrap_or(true),
             },
             {
                 let link = inner.mount.as_ref().map(|item| item.share.link_status());
@@ -156,11 +163,17 @@ async fn get_status(state: tauri::State<'_, AppState>) -> Result<AppStatus, Stri
             }
         },
         client_rtt_ms: linkdir_mobile::status().rtt_ms,
+        client_writable: linkdir_mobile::status().writable,
     })
 }
 
 #[tauri::command]
-async fn start_share(path: String, state: tauri::State<'_, AppState>) -> Result<AppStatus, String> {
+async fn start_share(
+    path: String,
+    writable: Option<bool>,
+    app: AppHandle,
+    state: tauri::State<'_, AppState>,
+) -> Result<AppStatus, String> {
     let mut inner = state.inner.lock().await;
     if inner.share.is_some() {
         return Err("share_already_active".into());
@@ -175,7 +188,8 @@ async fn start_share(path: String, state: tauri::State<'_, AppState>) -> Result<
 
     let token = generate_token();
     let port = pick_share_port().await?;
-    let config = ShareConfig::new(folder, token, port).map_err(|err| err.to_string())?;
+    let mut config = ShareConfig::new(folder, token, port).map_err(|err| err.to_string())?;
+    config.writable = writable.unwrap_or(true);
     let share_path = config.root.display().to_string();
     let runtime = ShareRuntime::start(config)
         .await
@@ -194,13 +208,19 @@ async fn start_share(path: String, state: tauri::State<'_, AppState>) -> Result<
         if let Some(session) = inner.share.take() {
             session.runtime.stop().await;
         }
+        refresh_tray(&app);
         return Err(err);
     }
-    get_status(state).await
+    let status = get_status(state).await?;
+    refresh_tray(&app);
+    Ok(status)
 }
 
 #[tauri::command]
-async fn stop_share(state: tauri::State<'_, AppState>) -> Result<AppStatus, String> {
+async fn stop_share(
+    app: AppHandle,
+    state: tauri::State<'_, AppState>,
+) -> Result<AppStatus, String> {
     let mut inner = state.inner.lock().await;
     let session = inner.share.take();
     drop(inner);
@@ -209,7 +229,9 @@ async fn stop_share(state: tauri::State<'_, AppState>) -> Result<AppStatus, Stri
     }
     #[cfg(target_os = "android")]
     android::stop_share_service();
-    get_status(state).await
+    let status = get_status(state).await?;
+    refresh_tray(&app);
+    Ok(status)
 }
 
 #[tauri::command]
@@ -234,6 +256,7 @@ async fn kick_session(
 async fn mount_invite(
     invite: String,
     mountpoint: String,
+    app: AppHandle,
     state: tauri::State<'_, AppState>,
 ) -> Result<AppStatus, String> {
     {
@@ -278,7 +301,9 @@ async fn mount_invite(
         handle,
     });
     drop(inner);
-    get_status(state).await
+    let status = get_status(state).await?;
+    refresh_tray(&app);
+    Ok(status)
 }
 
 #[tauri::command]
@@ -329,7 +354,10 @@ fn open_drive(mountpoint: String) -> Result<(), String> {
 }
 
 #[tauri::command]
-async fn unmount_drive(state: tauri::State<'_, AppState>) -> Result<AppStatus, String> {
+async fn unmount_drive(
+    app: AppHandle,
+    state: tauri::State<'_, AppState>,
+) -> Result<AppStatus, String> {
     let mut inner = state.inner.lock().await;
     let session = inner.mount.take();
     drop(inner);
@@ -338,7 +366,9 @@ async fn unmount_drive(state: tauri::State<'_, AppState>) -> Result<AppStatus, S
             .await
             .map_err(|err| format!("unmount_failed:{err}"))?;
     }
-    get_status(state).await
+    let status = get_status(state).await?;
+    refresh_tray(&app);
+    Ok(status)
 }
 
 #[tauri::command]
@@ -775,7 +805,21 @@ fn current_locale(app: &AppHandle) -> String {
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn tray_runtime_flags(app: &AppHandle) -> (bool, bool) {
+    app.try_state::<AppState>()
+        .and_then(|state| {
+            state
+                .inner
+                .try_lock()
+                .ok()
+                .map(|inner| (inner.share.is_some(), inner.mount.is_some()))
+        })
+        .unwrap_or((false, false))
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn tray_menu(app: &AppHandle, locale: &str) -> tauri::Result<Menu<tauri::Wry>> {
+    let (sharing, mounted) = tray_runtime_flags(app);
     let open = MenuItem::with_id(
         app,
         "open",
@@ -787,16 +831,17 @@ fn tray_menu(app: &AppHandle, locale: &str) -> tauri::Result<Menu<tauri::Wry>> {
         app,
         "stop-share",
         i18n::t(locale, "tray.stopShare"),
-        true,
+        sharing,
         None::<&str>,
     )?;
     let unmount = MenuItem::with_id(
         app,
         "unmount",
         i18n::t(locale, "tray.unmount"),
-        true,
+        mounted,
         None::<&str>,
     )?;
+    let separator = PredefinedMenuItem::separator(app)?;
     let quit = MenuItem::with_id(
         app,
         "quit",
@@ -804,7 +849,17 @@ fn tray_menu(app: &AppHandle, locale: &str) -> tauri::Result<Menu<tauri::Wry>> {
         true,
         None::<&str>,
     )?;
-    Menu::with_items(app, &[&open, &stop_share_item, &unmount, &quit])
+    Menu::with_items(app, &[&open, &stop_share_item, &unmount, &separator, &quit])
+}
+
+pub(crate) fn refresh_tray(app: &AppHandle) {
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        let locale = current_locale(app);
+        let _ = rebuild_tray(app, &locale);
+    }
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    let _ = app;
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -821,7 +876,12 @@ fn rebuild_tray(app: &AppHandle, locale: &str) -> Result<(), String> {
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn apply_window_title(app: &AppHandle, locale: &str) {
     if let Some(window) = app.get_webview_window("main") {
-        let _ = window.set_title(&i18n::t(locale, "app.name"));
+        let title = format!(
+            "{} {}",
+            i18n::t(locale, "app.name"),
+            update::current_version()
+        );
+        let _ = window.set_title(&title);
     }
 }
 
@@ -859,6 +919,7 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
                         if let Some(session) = session {
                             session.runtime.stop().await;
                         }
+                        refresh_tray(&app);
                     }
                 });
             }
@@ -873,6 +934,7 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
                             let _ =
                                 tokio::task::spawn_blocking(move || session.handle.unmount()).await;
                         }
+                        refresh_tray(&app);
                     }
                 });
             }

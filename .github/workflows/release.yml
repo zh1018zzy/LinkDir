@@ -107,13 +107,84 @@ jobs:
       - name: Build CLI
         run: cargo build --release --locked -p linkdir-cli ${{ matrix.rust_target && format('--target {0}', matrix.rust_target) || '' }}
 
+      - name: Import Windows signing certificate
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:WINDOWS_CERTIFICATE)) {
+            Write-Host "No Windows signing certificate configured."
+            exit 0
+          }
+          $raw = $env:WINDOWS_CERTIFICATE.Trim()
+          if ($raw -match "BEGIN CERTIFICATE") {
+            $raw = ($raw -replace "-----BEGIN CERTIFICATE-----", "" -replace "-----END CERTIFICATE-----", "" -replace "\s", "")
+          } else {
+            $raw = ($raw -replace "\s", "")
+          }
+          $certPath = Join-Path $env:RUNNER_TEMP "linkdir-codesign.pfx"
+          [IO.File]::WriteAllBytes($certPath, [Convert]::FromBase64String($raw))
+          $securePassword = ConvertTo-SecureString $env:WINDOWS_CERTIFICATE_PASSWORD -AsPlainText -Force
+          $cert = Import-PfxCertificate -FilePath $certPath -CertStoreLocation Cert:\CurrentUser\My -Password $securePassword
+          Remove-Item $certPath
+          if (-not $cert -or [string]::IsNullOrWhiteSpace($cert.Thumbprint)) {
+            throw "Windows signing certificate import did not return a thumbprint."
+          }
+          "WINDOWS_CERTIFICATE_THUMBPRINT=$($cert.Thumbprint)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          Write-Host "Imported Windows signing certificate $($cert.Thumbprint)"
+
       - name: Build desktop bundles
         working-directory: apps/desktop
+        shell: bash
         env:
-          APPLE_SIGNING_IDENTITY: ${{ runner.os == 'macOS' && '-' || '' }}
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+          WINDOWS_TIMESTAMP_URL: ${{ secrets.WINDOWS_TIMESTAMP_URL }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        run: npm run tauri -- build ${{ matrix.rust_target && format('--target {0}', matrix.rust_target) || '' }}
+          TAURI_TARGET: ${{ matrix.rust_target }}
+        run: |
+          if [[ "${{ runner.os }}" == "macOS" ]]; then
+            if [[ -z "${APPLE_CERTIFICATE}" ]]; then
+              unset APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID
+              export APPLE_SIGNING_IDENTITY="${APPLE_SIGNING_IDENTITY:--}"
+            fi
+          else
+            unset APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID
+          fi
+          if [[ -z "${WINDOWS_CERTIFICATE}" ]]; then
+            unset WINDOWS_CERTIFICATE WINDOWS_CERTIFICATE_PASSWORD
+          fi
+          config_args=()
+          if [[ "${{ runner.os }}" == "Windows" && -n "${WINDOWS_CERTIFICATE_THUMBPRINT:-}" ]]; then
+            timestamp_url="${WINDOWS_TIMESTAMP_URL:-http://timestamp.digicert.com}"
+            sign_config="${RUNNER_TEMP}/tauri.windows-sign.json"
+            cat > "${sign_config}" <<EOF
+          {
+            "bundle": {
+              "windows": {
+                "certificateThumbprint": "${WINDOWS_CERTIFICATE_THUMBPRINT}",
+                "digestAlgorithm": "sha256",
+                "timestampUrl": "${timestamp_url}"
+              }
+            }
+          }
+          EOF
+            config_args+=(--config "${sign_config}")
+          fi
+          if [[ -n "${TAURI_TARGET}" ]]; then
+            npm run tauri -- build --target "${TAURI_TARGET}" "${config_args[@]}"
+          else
+            npm run tauri -- build "${config_args[@]}"
+          fi
 
       - name: Collect artifacts
         shell: bash

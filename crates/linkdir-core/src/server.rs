@@ -27,6 +27,8 @@ use crate::volume;
 pub struct ShareConfig {
     pub root: PathBuf,
     pub token: String,
+    /// 为 false 时，拿到共享码的人只能读取。
+    pub writable: bool,
     pub bind: SocketAddr,
     pub share_name: String,
     pub tls: TlsIdentity,
@@ -48,6 +50,7 @@ impl ShareConfig {
             versions: Arc::new(VersionTable::load(&root)),
             root,
             token,
+            writable: true,
             bind: SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), port),
             share_name,
             tls: TlsIdentity::generate()?,
@@ -206,7 +209,7 @@ where
                 return Ok(());
             }
             if !tokens_equal(&token, &config.token) {
-                reply_err(&mut stream, hello.id, ErrorCode::Unauthorized, "邀请码无效").await?;
+                reply_err(&mut stream, hello.id, ErrorCode::Unauthorized, "共享码无效").await?;
                 return Ok(());
             }
             if let Err(err) = validate_client_id(&client_id) {
@@ -235,6 +238,7 @@ where
                         version: PROTOCOL_VERSION,
                         share_name: config.share_name.clone(),
                         lease_ttl_ms: config.lease_ttl.as_millis() as u64,
+                        writable: config.writable,
                     },
                 },
                 &[],
@@ -324,6 +328,7 @@ where
     let versions = Arc::clone(&config.versions);
     let range_locks = Arc::clone(&config.range_locks);
     let lease_ttl = config.lease_ttl;
+    let writable = config.writable;
     let client_id = client_id.to_string();
     let result = tokio::task::spawn_blocking(move || {
         handle_fs(
@@ -332,6 +337,7 @@ where
             &versions,
             &range_locks,
             lease_ttl,
+            writable,
             &client_id,
             request.body,
             payload,
@@ -372,10 +378,17 @@ fn handle_fs(
     versions: &VersionTable,
     range_locks: &RangeLockTable,
     lease_ttl: Duration,
+    writable: bool,
     client_id: &str,
     body: Message,
     payload: Vec<u8>,
 ) -> Result<(Message, Vec<u8>)> {
+    if !writable && needs_write(&body) {
+        return Err(CoreError::protocol(
+            ErrorCode::ReadOnly,
+            "这份共享是只读的",
+        ));
+    }
     match body {
         Message::List { path } => {
             let path = normalize_rel_path(&path)?;
@@ -566,6 +579,22 @@ fn handle_fs(
             ErrorCode::InvalidRequest,
             "服务端不接受该消息",
         )),
+    }
+}
+
+fn needs_write(body: &Message) -> bool {
+    match body {
+        Message::Write { .. }
+        | Message::Mkdir { .. }
+        | Message::Create { .. }
+        | Message::Truncate { .. }
+        | Message::Rename { .. }
+        | Message::Unlink { .. }
+        | Message::RestoreTrash { .. }
+        | Message::EmptyTrash => true,
+        Message::Open { write, .. } => *write,
+        Message::Lock { exclusive, .. } => *exclusive,
+        _ => false,
     }
 }
 

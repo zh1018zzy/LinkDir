@@ -11,13 +11,13 @@ Share a folder you can mount anywhere.
 
 ## 日常使用
 
-- 选择一个文件夹开始共享，把邀请码发给对方
-- 另一台电脑粘贴邀请码后，可以挂成盘符或本地文件夹
+- 选择一个文件夹开始共享，把共享码发给对方
+- 另一台电脑粘贴共享码后，可以挂成盘符或本地文件夹
 - 关闭窗口后程序留在托盘，共享和挂载继续
 - 可以看到谁正在访问，也可以断开其中一台
 - Android 可以共享本机文件夹，也可以打开别人共享的文件夹；iPhone 目前只能打开别人共享的文件夹
 - 删除的文件会进入共享端回收站
-- 没有邀请码无法访问。拿到邀请码的人可以读写这一个文件夹
+- 没有共享码无法访问。开始共享时可以选择对方只读或可读写
 
 从源码编译、命令行和许可证说明在下面。
 
@@ -33,7 +33,7 @@ Share a folder you can mount anywhere.
 
 安装包发布在 [GitHub Releases](https://github.com/zh1018zzy/LinkDir/releases)。每一版的更新内容和修复内容见 [CHANGELOG.md](CHANGELOG.md)，文件名和安装步骤见使用手册的“安装”一节。
 
-Windows 和 macOS 安装包目前没有代码签名。Windows 可能出现 SmartScreen 提示，macOS 需要在“隐私与安全性”里允许打开。
+Windows 和 macOS 安装包在配置签名证书后会签名。还没有证书时，Windows 可能出现 SmartScreen 提示，macOS 需要在“隐私与安全性”里允许打开。发布流程读取这些 GitHub Secrets：`WINDOWS_CERTIFICATE`（Base64 或 `certutil -encode` 后的 PFX）、`WINDOWS_CERTIFICATE_PASSWORD`，可选 `WINDOWS_TIMESTAMP_URL`；macOS 使用 `APPLE_CERTIFICATE`、`APPLE_CERTIFICATE_PASSWORD`、`APPLE_SIGNING_IDENTITY`，以及公证用的 `APPLE_ID`、`APPLE_PASSWORD`、`APPLE_TEAM_ID`。
 
 ## 编译
 
@@ -85,14 +85,14 @@ npm run tauri -- build
 cargo run -p linkdir-cli -- share ./demo-share
 ```
 
-另开一个终端，用打印出来的邀请码访问：
+另开一个终端，用打印出来的共享码访问：
 
 ```bash
-cargo run -p linkdir-cli -- ls "邀请码"
-cargo run -p linkdir-cli -- mount "邀请码" M:
+cargo run -p linkdir-cli -- ls "共享码"
+cargo run -p linkdir-cli -- mount "共享码" M:
 ```
 
-Linux / macOS 把最后一条换成挂载目录，例如 `~/mnt/linkdir`。本机自测可用 `127.0.0.1` 邀请码；发给其他设备时不要用这个地址。
+Linux / macOS 把最后一条换成挂载目录，例如 `~/mnt/linkdir`。本机自测可用 `127.0.0.1` 共享码；发给其他设备时不要用这个地址。
 
 ## 许可证
 

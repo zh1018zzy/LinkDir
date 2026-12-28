@@ -1,6 +1,7 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
+import desktopPackage from "../package.json";
 import {
   detectLocale,
   getLocale,
@@ -31,6 +32,7 @@ interface ShareStatus {
   path: string | null;
   invites: string[];
   sessions: AccessSession[];
+  writable: boolean;
 }
 
 interface MountStatus {
@@ -55,6 +57,7 @@ interface AppStatus {
   clientShareName: string | null;
   clientPath: string | null;
   clientRttMs: number | null;
+  clientWritable: boolean;
 }
 
 interface RemoteEntry {
@@ -98,6 +101,7 @@ const skipUpdateKey = "linkdir.skipUpdate";
 const state = {
   folder: "",
   invite: "",
+  shareWritable: true,
   mountpoint: "",
   remotePath: "",
   entries: [] as RemoteEntry[],
@@ -130,6 +134,8 @@ function captureInputs() {
   if (sharePath) state.folder = sharePath.value;
   const inviteInput = document.querySelector<HTMLInputElement>("#invite-input");
   if (inviteInput) state.invite = inviteInput.value;
+  const shareAccess = document.querySelector<HTMLSelectElement>("#share-access");
+  if (shareAccess) state.shareWritable = shareAccess.value !== "read";
   const driveSelect = document.querySelector<HTMLSelectElement>("#drive-select");
   if (driveSelect) state.mountpoint = driveSelect.value;
   const mountPath = document.querySelector<HTMLInputElement>("#mount-path");
@@ -236,8 +242,9 @@ function previewStatus(): AppStatus {
           path: state.folder || "/storage/emulated/0/Download",
           invites: ["iroh:preview-invite", "192.168.1.8:17420#preview#fingerprint"],
           sessions: [],
+          writable: state.shareWritable,
         }
-      : { active: false, path: null, invites: [], sessions: [] },
+      : { active: false, path: null, invites: [], sessions: [], writable: true },
     mount: { active: false, mountpoint: null, shareName: null, path: null, rttMs: null },
     drives: [],
     mountReady: false,
@@ -250,6 +257,7 @@ function previewStatus(): AppStatus {
     clientShareName: state.previewConnected ? "预览共享" : null,
     clientPath: state.previewConnected ? "direct" : null,
     clientRttMs: state.previewConnected ? 24 : null,
+    clientWritable: true,
   };
 }
 
@@ -286,6 +294,17 @@ function shortInvite(invite: string): string {
   return `${invite.slice(0, 20)}…${invite.slice(-12)}`;
 }
 
+function applyWindowTitle() {
+  document.title = state.appVersion ? `${t("app.name")} ${state.appVersion}` : t("app.name");
+}
+
+function renderBrandTitle(): string {
+  const version = state.appVersion
+    ? ` <span class="app-version">${escapeHtml(state.appVersion)}</span>`
+    : "";
+  return `<h1>${t("app.name")}${version}</h1>`;
+}
+
 function inviteLabel(invite: string): string {
   return invite.startsWith("iroh:") ? t("share.inviteWan") : t("share.inviteLan");
 }
@@ -307,6 +326,20 @@ function linkText(path: string | null | undefined, rttMs: number | null | undefi
 
 function isRelayPath(path: string | null | undefined): boolean {
   return path === "relay" || path === "mixed";
+}
+
+function renderShareAccess(status: AppStatus): string {
+  if (status.share.active) {
+    return `<p class="status-line">${
+      status.share.writable ? t("share.accessWrite") : t("share.accessRead")
+    }</p>`;
+  }
+  return `<label class="share-access">${t("share.accessLabel")}
+      <select id="share-access">
+        <option value="write" ${state.shareWritable ? "selected" : ""}>${t("share.accessWriteOption")}</option>
+        <option value="read" ${state.shareWritable ? "" : "selected"}>${t("share.accessReadOption")}</option>
+      </select>
+    </label>`;
 }
 
 function renderInvite(invite: string): string {
@@ -353,9 +386,7 @@ function renderSessions(sessions: AccessSession[]): string {
 }
 
 function renderUpdateBar(): string {
-  const version = state.appVersion || "";
   return `<div class="update-bar">
-      <span>${version ? t("update.version", { version }) : ""}</span>
       <button class="linkish" id="check-update" ${state.updateBusy ? "disabled" : ""}>${
         state.updateBusy ? t("update.checking") : t("update.check")
       }</button>
@@ -583,7 +614,7 @@ function render(status: AppStatus) {
         <div class="brand">
           <img class="brand-mark" src="/logo.svg" alt="" width="44" height="44" />
           <div>
-            <h1>${t("app.name")}</h1>
+            ${renderBrandTitle()}
             <p>${t("app.tagline")}</p>
           </div>
         </div>
@@ -607,6 +638,7 @@ function render(status: AppStatus) {
           <h2>${t("share.title")}</h2>
           ${status.share.active ? "" : `<p class="hint">${t("share.hint")}</p>`}
           <input id="share-path" placeholder="${t("share.pathPlaceholder")}" value="${escapeHtml(state.folder || status.share.path || "")}" ${status.share.active ? "disabled" : ""} />
+          ${renderShareAccess(status)}
           <div class="row">
             ${
               status.share.active
@@ -668,6 +700,7 @@ function renderShareCard(status: AppStatus, shareInvites: string): string {
           <h2>${t("share.title")}</h2>
           ${status.share.active ? "" : `<p class="hint">${status.android ? t("android.shareHint") : t("share.hint")}</p>`}
           <input id="share-path" placeholder="${t("share.pathPlaceholder")}" value="${escapeHtml(state.folder || status.share.path || "")}" ${status.share.active ? "disabled" : ""} />
+          ${renderShareAccess(status)}
           <div class="row">
             ${
               status.share.active
@@ -681,8 +714,8 @@ function renderShareCard(status: AppStatus, shareInvites: string): string {
         </article>`;
 }
 
-function renderAndroidConnect(status: AppStatus): string {
-  const rows = state.entries
+function renderRemoteRows(writable: boolean): string {
+  return state.entries
     .map(
       (entry) => `
         <div class="file-row">
@@ -690,13 +723,21 @@ function renderAndroidConnect(status: AppStatus): string {
             <strong>${entry.isDir ? "📁" : "📄"} ${escapeHtml(entry.name)}</strong>
             <span>${entry.isDir ? "" : entry.size}</span>
           </button>
-          <div class="file-actions">
+          ${
+            writable
+              ? `<div class="file-actions">
             <button class="secondary" data-rename="${escapeHtml(entry.path)}" data-name="${escapeHtml(entry.name)}">${t("mobile.rename")}</button>
             <button class="danger" data-delete="${escapeHtml(entry.path)}">${t("mobile.delete")}</button>
-          </div>
+          </div>`
+              : ""
+          }
         </div>`,
     )
     .join("");
+}
+
+function renderAndroidConnect(status: AppStatus): string {
+  const rows = renderRemoteRows(status.clientWritable);
   return `<article class="card">
         <h2>${t("mobile.title")}</h2>
         <input id="invite-input" placeholder="${t("mount.invitePlaceholder")}" value="${escapeHtml(state.invite)}" ${
@@ -716,14 +757,18 @@ function renderAndroidConnect(status: AppStatus): string {
               })}</p>${isRelayPath(status.clientPath) ? `<p class="hint" id="client-link-hint">${t("share.relayHint")}</p>` : ""}`
             : ""
         }
-        ${status.clientActive ? `<p class="hint">${t("mobile.filesHint")}</p>` : ""}
+        ${status.clientActive ? `<p class="hint">${status.clientWritable ? t("mobile.filesHint") : t("mobile.filesHintRead")}</p>` : ""}
         ${
           status.clientActive
             ? `<div class="row">
                 ${state.remotePath ? `<button class="secondary" id="remote-up">${t("mobile.up")}</button>` : ""}
-                <button class="secondary" id="remote-mkdir">${t("mobile.mkdir")}</button>
+                ${
+                  status.clientWritable
+                    ? `<button class="secondary" id="remote-mkdir">${t("mobile.mkdir")}</button>
                 <button id="remote-upload" ${state.uploading ? "disabled" : ""}>${t("mobile.upload")}</button>
-                ${state.openedRemote ? `<button class="secondary" id="remote-sync">${t("mobile.sync")}</button>` : ""}
+                ${state.openedRemote ? `<button class="secondary" id="remote-sync">${t("mobile.sync")}</button>` : ""}`
+                    : ""
+                }
               </div>
               <input id="upload-input" type="file" hidden />
               <div class="file-list">${rows || `<p class="hint">${t("mobile.empty")}</p>`}</div>`
@@ -753,7 +798,7 @@ function renderAndroid(status: AppStatus) {
         <div class="brand">
           <img class="brand-mark" src="/logo.svg" alt="" width="44" height="44" />
           <div>
-            <h1>${t("app.name")}</h1>
+            ${renderBrandTitle()}
             <p>${t("app.tagline")}</p>
           </div>
         </div>
@@ -788,21 +833,7 @@ function renderMobile(status: AppStatus) {
   const root = document.querySelector<HTMLDivElement>("#app");
   if (!root) return;
   const locale = getLocale();
-  const rows = state.entries
-    .map(
-      (entry) => `
-        <div class="file-row">
-          <button class="file-open" data-path="${escapeHtml(entry.path)}" data-dir="${entry.isDir}">
-            <strong>${entry.isDir ? "📁" : "📄"} ${escapeHtml(entry.name)}</strong>
-            <span>${entry.isDir ? "" : entry.size}</span>
-          </button>
-          <div class="file-actions">
-            <button class="secondary" data-rename="${escapeHtml(entry.path)}" data-name="${escapeHtml(entry.name)}">${t("mobile.rename")}</button>
-            <button class="danger" data-delete="${escapeHtml(entry.path)}">${t("mobile.delete")}</button>
-          </div>
-        </div>`,
-    )
-    .join("");
+  const rows = renderRemoteRows(status.clientWritable);
   root.innerHTML = `
     ${renderStatusToast()}
     <div class="app">
@@ -810,7 +841,7 @@ function renderMobile(status: AppStatus) {
         <div class="brand">
           <img class="brand-mark" src="/logo.svg" alt="" width="44" height="44" />
           <div>
-            <h1>${t("app.name")}</h1>
+            ${renderBrandTitle()}
             <p>${t("mobile.hint")}</p>
           </div>
         </div>
@@ -847,14 +878,18 @@ function renderMobile(status: AppStatus) {
               })}</p>${isRelayPath(status.clientPath) ? `<p class="hint" id="client-link-hint">${t("share.relayHint")}</p>` : ""}`
             : ""
         }
-        ${status.clientActive ? `<p class="hint">${t("mobile.filesHint")}</p>` : ""}
+        ${status.clientActive ? `<p class="hint">${status.clientWritable ? t("mobile.filesHint") : t("mobile.filesHintRead")}</p>` : ""}
         ${
           status.clientActive
             ? `<div class="row">
                 ${state.remotePath ? `<button class="secondary" id="remote-up">${t("mobile.up")}</button>` : ""}
-                <button class="secondary" id="remote-mkdir">${t("mobile.mkdir")}</button>
+                ${
+                  status.clientWritable
+                    ? `<button class="secondary" id="remote-mkdir">${t("mobile.mkdir")}</button>
                 <button id="remote-upload" ${state.uploading ? "disabled" : ""}>${t("mobile.upload")}</button>
-                ${state.openedRemote ? `<button class="secondary" id="remote-sync">${t("mobile.sync")}</button>` : ""}
+                ${state.openedRemote ? `<button class="secondary" id="remote-sync">${t("mobile.sync")}</button>` : ""}`
+                    : ""
+                }
               </div>
               <input id="upload-input" type="file" hidden />
               <div class="file-list">${rows || `<p class="hint">${t("mobile.empty")}</p>`}</div>`
@@ -881,7 +916,7 @@ function bindMobile() {
     const value = (event.target as HTMLSelectElement).value;
     if (value !== "zh-CN" && value !== "en") return;
     setLocale(value as Locale);
-    document.title = t("app.name");
+    applyWindowTitle();
     await syncBackendLocale();
     render(await currentStatus());
   });
@@ -1178,7 +1213,7 @@ function bind(status: AppStatus) {
     const value = (event.target as HTMLSelectElement).value;
     if (value !== "zh-CN" && value !== "en") return;
     setLocale(value as Locale);
-    document.title = t("app.name");
+    applyWindowTitle();
     await syncBackendLocale();
     render(await refresh());
   });
@@ -1186,6 +1221,10 @@ function bind(status: AppStatus) {
   const sharePath = document.querySelector<HTMLInputElement>("#share-path");
   sharePath?.addEventListener("input", () => {
     state.folder = sharePath.value;
+  });
+
+  document.querySelector<HTMLSelectElement>("#share-access")?.addEventListener("change", (event) => {
+    state.shareWritable = (event.target as HTMLSelectElement).value !== "read";
   });
 
   document.querySelector("#pick-folder")?.addEventListener("click", async () => {
@@ -1213,7 +1252,7 @@ function bind(status: AppStatus) {
       if (isPreviewOnly()) {
         state.previewSharing = true;
       } else {
-        await invoke("start_share", { path: folder });
+        await invoke("start_share", { path: folder, writable: state.shareWritable });
       }
       setMessage("msg.shareStarted");
     } catch (error) {
@@ -1452,7 +1491,7 @@ function scheduleUpdateChecks() {
 
 async function boot() {
   setLocale(detectLocale());
-  document.title = t("app.name");
+  applyWindowTitle();
   if (previewMobile() || previewAndroid() || /Android|iPhone|iPad/i.test(navigator.userAgent)) {
     fitPhoneViewport();
   }
@@ -1462,9 +1501,11 @@ async function boot() {
     state.appVersion = info.version;
     state.autoCheck = info.autoCheck;
   } catch {
-    state.appVersion = "";
+    // 浏览器预览没有后端时，仍用前端包里的版本号，方便核对界面。
+    state.appVersion = desktopPackage.version;
     state.autoCheck = false;
   }
+  applyWindowTitle();
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState !== "visible") return;
     checkOpenedFilesOnReturn();

@@ -477,3 +477,63 @@ async fn mount_pool_is_one_session_and_kick_drops_write_lease() {
     handle.abort();
     let _ = fs::remove_dir_all(root);
 }
+
+#[tokio::test]
+async fn read_only_share_rejects_writes() {
+    let root = temp_dir("readonly");
+    fs::write(root.join("hello.txt"), b"hello").unwrap();
+
+    let token = "test-token-ro".to_string();
+    let mut config = ShareConfig::new(root.clone(), token.clone(), 0).unwrap();
+    config.bind = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0);
+    config.writable = false;
+    let fingerprint = config.fingerprint().to_string();
+    let (addr, handle) = serve_on(config).await.unwrap();
+    let invite = Invite::tcp(addr, token, fingerprint);
+
+    let mut client = Client::connect(&invite).await.unwrap();
+    assert!(!client.writable);
+    assert_eq!(client.read_all("hello.txt").await.unwrap(), b"hello");
+    let err = client.write_all("hello.txt", b"nope").await.unwrap_err();
+    assert_eq!(err.code(), linkdir_proto::ErrorCode::ReadOnly);
+    let err = client.mkdir("docs").await.unwrap_err();
+    assert_eq!(err.code(), linkdir_proto::ErrorCode::ReadOnly);
+
+    handle.abort();
+    let _ = fs::remove_dir_all(root);
+}
+
+#[tokio::test]
+async fn remote_share_reconnects_after_server_restart() {
+    let root = temp_dir("reconnect");
+    fs::write(root.join("hello.txt"), b"hello").unwrap();
+
+    let token = "test-token-re".to_string();
+    let mut config = ShareConfig::new(root.clone(), token.clone(), 0).unwrap();
+    config.bind = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0);
+    let fingerprint = config.fingerprint().to_string();
+    let (addr, handle) = serve_on(config.clone()).await.unwrap();
+    let invite = Invite::tcp(addr, token, fingerprint);
+    let share = RemoteShare::connect(invite, 1).await.unwrap();
+    assert_eq!(share.stat("hello.txt").await.unwrap().size, 5);
+
+    handle.abort();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    config.bind = addr;
+    let mut restarted = None;
+    for _ in 0..20 {
+        match serve_on(config.clone()).await {
+            Ok(value) => {
+                restarted = Some(value);
+                break;
+            }
+            Err(_) => tokio::time::sleep(Duration::from_millis(100)).await,
+        }
+    }
+    let (_addr, handle) = restarted.expect("共享端应能重新监听原端口");
+    let entry = share.stat("hello.txt").await.unwrap();
+    assert_eq!(entry.size, 5);
+
+    handle.abort();
+    let _ = fs::remove_dir_all(root);
+}

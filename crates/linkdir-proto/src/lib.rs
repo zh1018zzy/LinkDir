@@ -8,7 +8,7 @@ use thiserror::Error;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 /// 协议版本。握手时双方必须一致。
-pub const PROTOCOL_VERSION: u16 = 7;
+pub const PROTOCOL_VERSION: u16 = 8;
 /// 写租约默认有效期。客户端应按更短间隔续租。
 pub const DEFAULT_LEASE_TTL_MS: u64 = 30_000;
 /// 默认监听端口。
@@ -31,7 +31,7 @@ pub struct Envelope {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum Message {
-    /// 连接后的第一条请求，校验邀请码。
+    /// 连接后的第一条请求，校验共享码。
     Hello {
         version: u16,
         token: String,
@@ -48,6 +48,9 @@ pub enum Message {
         version: u16,
         share_name: String,
         lease_ttl_ms: u64,
+        /// 这份共享是否允许访问端修改。缺省视为可读写，兼容旧字段。
+        #[serde(default = "default_writable")]
+        writable: bool,
     },
     List {
         path: String,
@@ -244,6 +247,12 @@ pub enum ErrorCode {
     Conflict,
     /// 非阻塞加锁失败，范围内已有冲突锁。
     WouldBlock,
+    /// 共享码只允许读取，当前操作需要写入。
+    ReadOnly,
+}
+
+fn default_writable() -> bool {
+    true
 }
 
 #[derive(Debug, Error)]

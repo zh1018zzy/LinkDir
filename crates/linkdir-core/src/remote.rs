@@ -1,9 +1,9 @@
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use linkdir_proto::{DirEntry, RangeLockInfo, TrashEntry, VolumeStat, DEFAULT_CHUNK_SIZE};
 use tokio::sync::Mutex;
@@ -17,10 +17,13 @@ use crate::session::ClientKind;
 
 type ClientOp<'a, T> = Pin<Box<dyn Future<Output = Result<T>> + Send + 'a>>;
 
+const RECONNECT_BUDGET: Duration = Duration::from_secs(12);
+
 /// 挂载端使用的远程共享句柄。内部维护少量连接，避免资源管理器并发访问时互相堵住。
 pub struct RemoteShare {
     inner: Arc<RemoteInner>,
     pub share_name: String,
+    pub writable: bool,
 }
 
 struct RemoteInner {
@@ -30,10 +33,32 @@ struct RemoteInner {
     kind: ClientKind,
     lease_ttl_ms: u64,
     open_writes: AtomicUsize,
-    /// 当前仍可能持有范围锁的 `(路径, 主人, 是否 flock)`。
-    held_locks: Mutex<HashSet<(String, u64, bool)>>,
+    next_handle: AtomicU64,
+    /// 挂载端仍打开的文件。断线重连后按这些记录重新打开。
+    opens: Mutex<HashMap<u64, OpenedFile>>,
+    /// 当前仍持有的范围锁，重连后重新申请。
+    held_locks: Mutex<Vec<HeldRangeLock>>,
     /// 最近一次看到的网络路径。连接都忙着时，界面仍能显示这份状态。
     last_link: std::sync::Mutex<LinkStatus>,
+    reconnect: Mutex<()>,
+}
+
+#[derive(Clone)]
+struct OpenedFile {
+    path: String,
+    write: bool,
+    remote_handle: u64,
+}
+
+#[derive(Clone)]
+struct HeldRangeLock {
+    path: String,
+    owner: u64,
+    start: u64,
+    end: u64,
+    exclusive: bool,
+    pid: u32,
+    flock: bool,
 }
 
 impl RemoteShare {
@@ -48,10 +73,12 @@ impl RemoteShare {
         let mut idle = Vec::with_capacity(pool_size);
         let mut share_name = String::new();
         let mut lease_ttl_ms = 30_000;
+        let mut writable = true;
         for _ in 0..pool_size {
             let client = Client::connect_with_id(&invite, &client_id, kind).await?;
             share_name = client.share_name.clone();
             lease_ttl_ms = client.lease_ttl_ms;
+            writable = client.writable;
             idle.push(client);
         }
         let last_link = merge_link_status(idle.iter().map(Client::link_status));
@@ -63,10 +90,14 @@ impl RemoteShare {
                 kind,
                 lease_ttl_ms,
                 open_writes: AtomicUsize::new(0),
-                held_locks: Mutex::new(HashSet::new()),
+                next_handle: AtomicU64::new(1),
+                opens: Mutex::new(HashMap::new()),
+                held_locks: Mutex::new(Vec::new()),
                 last_link: std::sync::Mutex::new(last_link),
+                reconnect: Mutex::new(()),
             }),
             share_name,
+            writable,
         };
         share.spawn_heartbeat();
         Ok(share)
@@ -112,13 +143,25 @@ impl RemoteShare {
     }
 
     pub async fn open(&self, path: &str, write: bool) -> Result<u64> {
-        let path = path.to_string();
-        let handle = self
-            .with_client(move |client| {
-                let path = path.clone();
-                Box::pin(async move { client.open_file(&path, write).await })
+        let path_owned = path.to_string();
+        let remote_handle = self
+            .with_client({
+                let path_owned = path_owned.clone();
+                move |client| {
+                    let path_owned = path_owned.clone();
+                    Box::pin(async move { client.open_file(&path_owned, write).await })
+                }
             })
             .await?;
+        let handle = self.inner.next_handle.fetch_add(1, Ordering::SeqCst);
+        self.inner.opens.lock().await.insert(
+            handle,
+            OpenedFile {
+                path: path_owned,
+                write,
+                remote_handle,
+            },
+        );
         if write {
             self.inner.open_writes.fetch_add(1, Ordering::SeqCst);
         }
@@ -126,9 +169,21 @@ impl RemoteShare {
     }
 
     pub async fn close(&self, handle: u64, write: bool) -> Result<()> {
-        let result = self
-            .with_client(move |client| Box::pin(async move { client.close_file(handle).await }))
-            .await;
+        let remote_handle = self
+            .inner
+            .opens
+            .lock()
+            .await
+            .remove(&handle)
+            .map(|opened| opened.remote_handle);
+        let result = if let Some(remote_handle) = remote_handle {
+            self.with_client(move |client| {
+                Box::pin(async move { client.close_file(remote_handle).await })
+            })
+            .await
+        } else {
+            Ok(())
+        };
         if write {
             self.inner.open_writes.fetch_sub(1, Ordering::SeqCst);
         }
@@ -270,11 +325,15 @@ impl RemoteShare {
             }
         })
         .await?;
-        self.inner
-            .held_locks
-            .lock()
-            .await
-            .insert((path, owner, flock));
+        self.inner.held_locks.lock().await.push(HeldRangeLock {
+            path,
+            owner,
+            start,
+            end,
+            exclusive,
+            pid,
+            flock,
+        });
         Ok(())
     }
 
@@ -299,14 +358,13 @@ impl RemoteShare {
             }
         })
         .await?;
-        // 整文件解锁后，这个主人在该路径上不再需要续租。
-        if start == 0 && end >= i64::MAX as u64 {
-            self.inner
-                .held_locks
-                .lock()
-                .await
-                .remove(&(path_owned, owner, flock));
-        }
+        self.inner.held_locks.lock().await.retain(|lock| {
+            !(lock.path == path_owned
+                && lock.owner == owner
+                && lock.flock == flock
+                && lock.start == start
+                && lock.end == end)
+        });
         Ok(())
     }
 
@@ -340,21 +398,24 @@ impl RemoteShare {
                 let Some(inner) = inner.upgrade() else {
                     break;
                 };
-                let holding_locks = !inner.held_locks.lock().await.is_empty();
-                if inner.open_writes.load(Ordering::SeqCst) == 0 && !holding_locks {
-                    continue;
-                }
-                let _ = renew_with_inner(&inner).await;
+                let _ = keep_alive(&inner).await;
             }
         });
     }
 
-    /// 取出一条连接执行操作。连接已断开时丢掉它并重连一次，避免把坏连接放回池里。
+    /// 取出一条连接执行操作。连接断开后丢掉坏连接，并在短时间内反复重连。
     async fn with_client<T, F>(&self, mut op: F) -> Result<T>
     where
         F: for<'a> FnMut(&'a mut Client) -> ClientOp<'a, T>,
     {
-        let mut client = self.checkout().await?;
+        let mut client = match self.checkout().await {
+            Ok(client) => client,
+            Err(err) if is_connection_error(&err) => {
+                self.recover().await?;
+                self.checkout().await?
+            }
+            Err(err) => return Err(err),
+        };
         match op(&mut client).await {
             Ok(value) => {
                 self.checkin(client).await;
@@ -362,12 +423,8 @@ impl RemoteShare {
             }
             Err(err) if is_connection_error(&err) => {
                 drop(client);
-                let mut client = Client::connect_with_id(
-                    &self.inner.invite,
-                    &self.inner.client_id,
-                    self.inner.kind,
-                )
-                .await?;
+                self.recover().await?;
+                let mut client = self.checkout().await?;
                 match op(&mut client).await {
                     Ok(value) => {
                         self.checkin(client).await;
@@ -400,19 +457,119 @@ impl RemoteShare {
         self.inner.idle.lock().await.push(client);
         *self.inner.last_link.lock().expect("link status mutex") = status;
     }
+
+    async fn recover(&self) -> Result<()> {
+        recover_inner(&self.inner).await
+    }
 }
 
-async fn renew_with_inner(inner: &RemoteInner) -> Result<()> {
+async fn keep_alive(inner: &RemoteInner) -> Result<()> {
+    let holding = inner.open_writes.load(Ordering::SeqCst) > 0
+        || !inner.held_locks.lock().await.is_empty()
+        || !inner.opens.lock().await.is_empty();
     let mut client = if let Some(client) = inner.idle.lock().await.pop() {
         client
+    } else if holding {
+        match connect_client(inner).await {
+            Ok(client) => client,
+            Err(err) if is_connection_error(&err) => {
+                recover_inner(inner).await?;
+                return Ok(());
+            }
+            Err(err) => return Err(err),
+        }
     } else {
-        Client::connect_with_id(&inner.invite, &inner.client_id, inner.kind).await?
+        return Ok(());
     };
-    let result = client.renew_leases().await;
-    if result.is_ok() || !matches!(result, Err(ref err) if is_connection_error(err)) {
-        inner.idle.lock().await.push(client);
+
+    let result = if holding {
+        client.renew_leases().await
+    } else {
+        client.stat_fs().await.map(|_| ())
+    };
+    match result {
+        Ok(()) => {
+            let status = client.link_status();
+            inner.idle.lock().await.push(client);
+            *inner.last_link.lock().expect("link status mutex") = status;
+            Ok(())
+        }
+        Err(err) if is_connection_error(&err) => {
+            drop(client);
+            recover_inner(inner).await
+        }
+        Err(err) => {
+            inner.idle.lock().await.push(client);
+            Err(err)
+        }
     }
-    result
+}
+
+async fn recover_inner(inner: &RemoteInner) -> Result<()> {
+    let _guard = inner.reconnect.lock().await;
+    inner.idle.lock().await.clear();
+    let deadline = Instant::now() + RECONNECT_BUDGET;
+    let mut delay = Duration::from_millis(200);
+    loop {
+        match connect_client(inner).await {
+            Ok(mut client) => {
+                restore_session(inner, &mut client).await?;
+                let status = client.link_status();
+                inner.idle.lock().await.push(client);
+                *inner.last_link.lock().expect("link status mutex") = status;
+                return Ok(());
+            }
+            Err(err) if is_connection_error(&err) && Instant::now() < deadline => {
+                tokio::time::sleep(delay).await;
+                delay = (delay * 2).min(Duration::from_secs(2));
+            }
+            Err(err) => return Err(err),
+        }
+    }
+}
+
+async fn connect_client(inner: &RemoteInner) -> Result<Client> {
+    Client::connect_with_id(&inner.invite, &inner.client_id, inner.kind).await
+}
+
+async fn restore_session(inner: &RemoteInner, client: &mut Client) -> Result<()> {
+    let opens: Vec<(u64, OpenedFile)> = inner
+        .opens
+        .lock()
+        .await
+        .iter()
+        .map(|(handle, opened)| (*handle, opened.clone()))
+        .collect();
+    for (handle, opened) in opens {
+        let _ = client.close_file(opened.remote_handle).await;
+        match client.open_file(&opened.path, opened.write).await {
+            Ok(remote_handle) => {
+                if let Some(current) = inner.opens.lock().await.get_mut(&handle) {
+                    current.remote_handle = remote_handle;
+                }
+            }
+            Err(err) if opened.write => return Err(err),
+            Err(_) => {}
+        }
+    }
+
+    let locks = inner.held_locks.lock().await.clone();
+    for lock in locks {
+        let _ = client
+            .lock_range(
+                &lock.path,
+                lock.owner,
+                lock.start,
+                lock.end,
+                lock.exclusive,
+                false,
+                lock.pid,
+                lock.flock,
+            )
+            .await;
+    }
+    let _ = client.renew_leases().await;
+    Ok(())
 }
 
 /// 网络层失败才重连。业务错误例如文件不存在，连接本身仍然可用。

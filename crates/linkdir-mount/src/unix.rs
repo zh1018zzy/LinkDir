@@ -65,7 +65,11 @@ pub fn mount_unix(share: Arc<RemoteShare>, mountpoint: &str) -> Result<UnixMount
     let mut config = Config::default();
     config.mount_options = vec![
         MountOption::FSName("linkdir".into()),
-        MountOption::RW,
+        if share.writable {
+            MountOption::RW
+        } else {
+            MountOption::RO
+        },
         MountOption::NoAtime,
     ];
     // 挂载给当前用户使用，避免其他本机账户直接看到共享内容。
@@ -173,7 +177,7 @@ impl RemoteFs {
         &self,
         fut: impl std::future::Future<Output = linkdir_core::Result<T>>,
     ) -> Result<T, Errno> {
-        self.block_on_for(Duration::from_secs(15), fut)
+        self.block_on_for(Duration::from_secs(25), fut)
     }
 
     fn block_on_for<T>(
@@ -842,7 +846,7 @@ fn to_errno(err: CoreError) -> Errno {
         ErrorCode::AlreadyExists => libc::EEXIST,
         ErrorCode::IsADirectory => libc::EISDIR,
         ErrorCode::NotADirectory => libc::ENOTDIR,
-        ErrorCode::Unauthorized => libc::EACCES,
+        ErrorCode::Unauthorized | ErrorCode::ReadOnly => libc::EACCES,
         ErrorCode::InvalidPath | ErrorCode::InvalidRequest => libc::EINVAL,
         ErrorCode::Locked => libc::EBUSY,
         ErrorCode::Conflict => libc::ESTALE,

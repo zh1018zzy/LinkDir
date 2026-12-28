@@ -146,6 +146,7 @@ pub async fn install(
     on_event: tauri::ipc::Channel<DownloadEvent>,
 ) -> Result<(), String> {
     stop_runtime(state).await;
+    crate::refresh_tray(app);
 
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
