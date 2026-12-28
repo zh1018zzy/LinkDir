@@ -2993,7 +2993,7 @@ checksum = "91d3c7928816ab9ebef4682f0ade7e64c74f0ecd50428cef4eeaa5aa62155307"
 
 [[package]]
 name = "linkdir-cli"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "anyhow",
  "clap",
@@ -3009,7 +3009,7 @@ dependencies = [
 
 [[package]]
 name = "linkdir-core"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "hex",
  "if-addrs",
@@ -3031,7 +3031,7 @@ dependencies = [
 
 [[package]]
 name = "linkdir-desktop"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "cc",
  "jni 0.21.1",
@@ -3053,7 +3053,7 @@ dependencies = [
 
 [[package]]
 name = "linkdir-mobile"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "jni 0.21.1",
  "linkdir-core",
@@ -3065,7 +3065,7 @@ dependencies = [
 
 [[package]]
 name = "linkdir-mount"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "fuser",
  "libc",
@@ -3079,7 +3079,7 @@ dependencies = [
 
 [[package]]
 name = "linkdir-proto"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "serde",
  "serde_json",
