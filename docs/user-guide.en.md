@@ -49,7 +49,7 @@ Download the files for your system from [GitHub Releases](https://github.com/zh1
 | macOS Apple Silicon | `LinkDir_<version>_aarch64.dmg` | `linkdir-macos-aarch64` |
 | macOS Intel | `LinkDir_<version>_x64.dmg` | `linkdir-macos-x86_64` |
 
-`<version>` is the release number, such as `0.1.3`. The same release page also has the Android `LinkDir_<version>_android.apk` and the unsigned iOS `LinkDir.ipa`. Installing the iOS package on a normal iPhone needs Apple developer signing.
+`<version>` is the release number, such as `0.1.4`. The same release page also has the Android `LinkDir_<version>_android.apk` and the unsigned iOS `LinkDir.ipa`. Installing the iOS package on a normal iPhone needs Apple developer signing.
 
 - Windows: run the desktop installer. If WinFsp is missing, setup tries to install it silently. You can run the CLI binary as downloaded, or rename it to `linkdir.exe` and put it on PATH
 - Linux: install the `.deb` on Debian / Ubuntu, the `.rpm` on Fedora / RHEL / openSUSE, or mark the AppImage / CLI binary executable. Install FUSE before mounting. On Debian / Ubuntu:
