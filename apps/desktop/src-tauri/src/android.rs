@@ -138,12 +138,7 @@ fn call_static_void(method: &str) -> Result<(), String> {
 fn load_host_class<'a>(env: &mut JNIEnv<'a>) -> Result<JClass<'a>, String> {
     let context = android_context(env)?;
     let loader = env
-        .call_method(
-            &context,
-            "getClassLoader",
-            "()Ljava/lang/ClassLoader;",
-            &[],
-        )
+        .call_method(&context, "getClassLoader", "()Ljava/lang/ClassLoader;", &[])
         .map_err(|err| err.to_string())?
         .l()
         .map_err(|err| err.to_string())?;
@@ -175,9 +170,7 @@ fn android_context<'a>(env: &mut JNIEnv<'a>) -> Result<JObject<'a>, String> {
 fn with_env<T>(f: impl FnOnce(&mut JNIEnv) -> Result<T, String>) -> Result<T, String> {
     let ctx = ndk_context::android_context();
     let vm = unsafe { jni::JavaVM::from_raw(ctx.vm().cast()) }.map_err(|err| err.to_string())?;
-    let mut env = vm
-        .attach_current_thread()
-        .map_err(|err| err.to_string())?;
+    let mut env = vm.attach_current_thread().map_err(|err| err.to_string())?;
     let result = f(&mut env);
     // jni 0.21 遇到 Java 异常只返回错误，不会清掉 pending exception。
     // 带着未处理异常 DetachCurrentThread 时，Android ART 会直接杀掉进程。

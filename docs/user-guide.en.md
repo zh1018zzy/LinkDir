@@ -200,7 +200,7 @@ A share usually prints two kinds of invite.
 iroh:...
 ```
 
-Use this when the devices are not on the same network. LinkDir tries a direct connection first, then a relay. The relay cannot read the files.
+Use this when the devices are not on the same network. LinkDir tries a direct connection first, then a relay. The relay cannot read the files. After mounting, both the share list and the mount side show whether the current route is direct or relayed, plus latency. The route may start on a relay and switch to direct after hole punching succeeds.
 
 **LAN invite**:
 
@@ -280,7 +280,8 @@ Use `127.0.0.1` only for this local test. Do not send that address to another de
 
 | Goal | Desktop app | CLI |
 | --- | --- | --- |
-| See who is connected | The **Connected** list on the share card | The share terminal refreshes the list; you can also type `sessions` |
+| See who is connected | The **Connected** list on the share card, including direct or relay | The share terminal refreshes the list; you can also type `sessions` |
+| See the current route | After mounting, look at **Current route** | The mount terminal prints it, and prints again if the route changes |
 | Disconnect one device | Click **Disconnect** next to that device | Type `kick <id>` |
 | Stop sharing | Click **Stop sharing**, or use the tray menu; confirm if devices are connected | Press `Ctrl+C` in the share terminal |
 | Unmount | Click **Unmount**, or use the tray menu | Press `Ctrl+C` in the mount terminal |
@@ -362,7 +363,7 @@ Another device already has the file open and is changing it. Wait until that dev
 
 **Mounted files open slowly**
 
-When the devices are on different networks and a direct connection fails, files travel through a relay and large files are slower. Prefer the same-network invite when both devices are on the same network.
+When the devices are on different networks and a direct connection fails, files travel through a relay and large files are slower. Check the current route on the mount side or the share list. If it says **Relay**, the direct path has not come up yet. Prefer the same-network invite when both devices are on the same network.
 
 **Antivirus or SmartScreen blocks the app**
 

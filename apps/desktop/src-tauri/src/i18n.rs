@@ -7,7 +7,9 @@ static ZH_CN: OnceLock<HashMap<String, String>> = OnceLock::new();
 static EN: OnceLock<HashMap<String, String>> = OnceLock::new();
 
 fn env_locale(key: &str) -> Option<String> {
-    std::env::var(key).ok().and_then(|value| normalize_locale(&value))
+    std::env::var(key)
+        .ok()
+        .and_then(|value| normalize_locale(&value))
 }
 
 pub fn detect_locale() -> String {

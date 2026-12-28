@@ -16,9 +16,7 @@ use crate::invite::tokens_equal;
 use crate::lease::{validate_client_id, LeaseTable};
 use crate::path::normalize_rel_path;
 use crate::range_lock::{LockRequest, RangeLockTable};
-use crate::session::{
-    validate_client_name, AccessSession, ClientKind, SessionTable,
-};
+use crate::session::{validate_client_name, AccessSession, ClientKind, SessionTable};
 use crate::tls::{accept_tls, TlsIdentity};
 use crate::transport::SessionStream;
 use crate::version::VersionTable;
@@ -77,6 +75,8 @@ impl ShareConfig {
                 name: session.name,
                 transport: session.transport,
                 peer: session.peer,
+                path: session.path,
+                rtt_ms: session.rtt_ms,
                 connections: session.connections,
                 connected_secs: session.connected_secs,
                 idle_secs: session.idle_secs,
@@ -171,13 +171,9 @@ async fn handle_tcp_client(
 ) -> Result<()> {
     stream.set_nodelay(true)?;
     let tls = accept_tls(&acceptor, stream).await?;
-    handle_client(
-        SessionStream::lan_server(tls),
-        config,
-        "lan",
-        peer.to_string(),
-    )
-    .await
+    let stream = SessionStream::lan_server(tls);
+    let path_reader = stream.path_reader();
+    handle_client(stream, config, "lan", peer.to_string(), path_reader).await
 }
 
 pub(crate) async fn handle_client<S>(
@@ -185,6 +181,7 @@ pub(crate) async fn handle_client<S>(
     config: Arc<ShareConfig>,
     transport: &str,
     peer: String,
+    path_reader: crate::link::PathReader,
 ) -> Result<()>
 where
     S: AsyncRead + AsyncWrite + Unpin,
@@ -249,6 +246,7 @@ where
                 &client_name,
                 transport,
                 &peer,
+                path_reader,
             );
             info!(
                 "访问会话接入 {} {} {} {}",
@@ -257,7 +255,8 @@ where
                 client_name,
                 peer
             );
-            let result = serve_session(stream, Arc::clone(&config), client_id, guard.kick_notify()).await;
+            let result =
+                serve_session(stream, Arc::clone(&config), client_id, guard.kick_notify()).await;
             drop(guard);
             return result;
         }

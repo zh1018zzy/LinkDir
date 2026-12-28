@@ -203,10 +203,7 @@ fn reject_escaped_symlink(root: &Path, path: &Path) -> Result<()> {
 }
 
 #[cfg(target_os = "android")]
-fn canonicalize_timeout(
-    path: &Path,
-    timeout: Duration,
-) -> Option<std::io::Result<PathBuf>> {
+fn canonicalize_timeout(path: &Path, timeout: Duration) -> Option<std::io::Result<PathBuf>> {
     let path = path.to_path_buf();
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {

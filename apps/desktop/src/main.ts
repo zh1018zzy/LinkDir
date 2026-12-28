@@ -17,6 +17,8 @@ interface AccessSession {
   name: string;
   transport: string;
   peer: string;
+  path: string;
+  rttMs: number | null;
   connections: number;
   connectedSecs: number;
   idleSecs: number;
@@ -35,6 +37,8 @@ interface MountStatus {
   active: boolean;
   mountpoint: string | null;
   shareName: string | null;
+  path: string | null;
+  rttMs: number | null;
 }
 
 interface AppStatus {
@@ -49,6 +53,8 @@ interface AppStatus {
   android: boolean;
   clientActive: boolean;
   clientShareName: string | null;
+  clientPath: string | null;
+  clientRttMs: number | null;
 }
 
 interface RemoteEntry {
@@ -232,7 +238,7 @@ function previewStatus(): AppStatus {
           sessions: [],
         }
       : { active: false, path: null, invites: [], sessions: [] },
-    mount: { active: false, mountpoint: null, shareName: null },
+    mount: { active: false, mountpoint: null, shareName: null, path: null, rttMs: null },
     drives: [],
     mountReady: false,
     mountHint: "mobile_files",
@@ -242,6 +248,8 @@ function previewStatus(): AppStatus {
     android: previewAndroid(),
     clientActive: state.previewConnected,
     clientShareName: state.previewConnected ? "预览共享" : null,
+    clientPath: state.previewConnected ? "direct" : null,
+    clientRttMs: state.previewConnected ? 24 : null,
   };
 }
 
@@ -282,6 +290,25 @@ function inviteLabel(invite: string): string {
   return invite.startsWith("iroh:") ? t("share.inviteWan") : t("share.inviteLan");
 }
 
+function pathLabel(path: string | null | undefined, transport?: string): string {
+  const value = path || (transport === "wan" ? "unknown" : transport === "lan" ? "lan" : "unknown");
+  if (value === "lan") return t("share.pathLan");
+  if (value === "direct") return t("share.pathDirect");
+  if (value === "relay") return t("share.pathRelay");
+  if (value === "mixed") return t("share.pathMixed");
+  return t("share.pathUnknown");
+}
+
+function linkText(path: string | null | undefined, rttMs: number | null | undefined, transport?: string): string {
+  const parts = [pathLabel(path, transport)];
+  if (rttMs != null) parts.push(t("share.rtt", { ms: rttMs }));
+  return parts.join(" · ");
+}
+
+function isRelayPath(path: string | null | undefined): boolean {
+  return path === "relay" || path === "mixed";
+}
+
 function renderInvite(invite: string): string {
   const safe = escapeHtml(invite);
   return `
@@ -301,10 +328,11 @@ function renderSessions(sessions: AccessSession[]): string {
   const rows = sessions
     .map((session) => {
       const details = [
-        `${sessionKindLabel(session.kind)} · ${
-          session.transport === "wan" ? t("share.transportWan") : t("share.transportLan")
-        }`,
+        `${sessionKindLabel(session.kind)} · ${linkText(session.path, session.rttMs, session.transport)}`,
       ];
+      if (isRelayPath(session.path)) {
+        details.push(t("share.relayHint"));
+      }
       if (session.writePaths.length) {
         details.push(t("share.writePaths", { paths: escapeHtml(session.writePaths.join("、")) }));
       }
@@ -402,9 +430,37 @@ function renderTabs(): string {
 
 let pollTimer: number | undefined;
 let lastSessionStamp = "";
+let lastLinkStamp = "";
 
 function sessionStamp(sessions: AccessSession[]): string {
   return JSON.stringify(sessions);
+}
+
+function linkStamp(status: AppStatus): string {
+  return JSON.stringify({
+    mountPath: status.mount.path,
+    mountRtt: status.mount.rttMs,
+    clientPath: status.clientPath,
+    clientRtt: status.clientRttMs,
+  });
+}
+
+function paintLink(id: string, path: string | null, rttMs: number | null) {
+  const line = document.querySelector(`#${id}`);
+  if (line) {
+    const text = linkText(path, rttMs);
+    line.textContent = id === "mount-link" ? t("mount.link", { path: text }) : id === "client-link" ? t("mobile.link", { path: text }) : text;
+  }
+  const hint = document.querySelector(`#${id}-hint`);
+  if (isRelayPath(path)) {
+    if (hint) {
+      hint.textContent = t("share.relayHint");
+      return;
+    }
+    line?.insertAdjacentHTML("afterend", `<p class="hint" id="${id}-hint">${t("share.relayHint")}</p>`);
+    return;
+  }
+  hint?.remove();
 }
 
 function bindKickButtons() {
@@ -424,33 +480,45 @@ function bindKickButtons() {
   });
 }
 
+function needsPolling(status: AppStatus): boolean {
+  return status.share.active || status.mount.active || status.clientActive;
+}
+
 function ensurePolling(status: AppStatus) {
   lastSessionStamp = sessionStamp(status.share.sessions || []);
-  if (status.share.active && pollTimer === undefined) {
+  lastLinkStamp = linkStamp(status);
+  if (needsPolling(status) && pollTimer === undefined) {
     pollTimer = window.setInterval(async () => {
       try {
         const next = await refresh();
-        if (!next.share.active) {
+        if (!needsPolling(next)) {
           render(next);
           return;
         }
-        const stamp = sessionStamp(next.share.sessions || []);
-        if (stamp === lastSessionStamp) return;
-        lastSessionStamp = stamp;
-        const host = document.querySelector("#share-sessions");
-        if (!host) {
-          const badges = document.querySelector(".badges");
-          if (badges) badges.innerHTML = renderStatusBadges(next);
-          bindViewSwitch();
-          return;
+        const sessionChanged = sessionStamp(next.share.sessions || []) !== lastSessionStamp;
+        const linkChanged = linkStamp(next) !== lastLinkStamp;
+        if (!sessionChanged && !linkChanged) return;
+        lastSessionStamp = sessionStamp(next.share.sessions || []);
+        lastLinkStamp = linkStamp(next);
+        if (sessionChanged) {
+          const host = document.querySelector("#share-sessions");
+          if (host) {
+            host.outerHTML = renderSessions(next.share.sessions || []);
+            bindKickButtons();
+          }
         }
-        host.outerHTML = renderSessions(next.share.sessions || []);
-        bindKickButtons();
+        if (next.mount.active) paintLink("mount-link", next.mount.path, next.mount.rttMs);
+        if (next.clientActive) paintLink("client-link", next.clientPath, next.clientRttMs);
+        const badges = document.querySelector(".badges");
+        if (badges) {
+          badges.innerHTML = renderStatusBadges(next);
+          bindViewSwitch();
+        }
       } catch {
         // 轮询失败时等下一次。
       }
     }, 2000);
-  } else if (!status.share.active && pollTimer !== undefined) {
+  } else if (!needsPolling(status) && pollTimer !== undefined) {
     window.clearInterval(pollTimer);
     pollTimer = undefined;
   }
@@ -557,6 +625,9 @@ function render(status: AppStatus) {
               ? `<p class="status-line">${t("mount.active", {
                   mountpoint: status.mount.mountpoint || "",
                 })}${status.mount.shareName ? ` · ${escapeHtml(status.mount.shareName)}` : ""}</p>
+                 ${status.mount.path ? `<p class="status-line" id="mount-link">${t("mount.link", { path: escapeHtml(linkText(status.mount.path, status.mount.rttMs)) })}</p>${
+                   isRelayPath(status.mount.path) ? `<p class="hint" id="mount-link-hint">${t("share.relayHint")}</p>` : ""
+                 }` : ""}
                  <div class="row">
                    <button class="secondary" id="open-drive">${t("mount.open", {
                      mountpoint: status.mount.mountpoint || "",
@@ -638,6 +709,13 @@ function renderAndroidConnect(status: AppStatus): string {
               : `<button id="connect-client">${t("mobile.connect")}</button>`
           }
         </div>
+        ${
+          status.clientActive && status.clientPath
+            ? `<p class="status-line" id="client-link">${t("mobile.link", {
+                path: escapeHtml(linkText(status.clientPath, status.clientRttMs)),
+              })}</p>${isRelayPath(status.clientPath) ? `<p class="hint" id="client-link-hint">${t("share.relayHint")}</p>` : ""}`
+            : ""
+        }
         ${status.clientActive ? `<p class="hint">${t("mobile.filesHint")}</p>` : ""}
         ${
           status.clientActive
@@ -762,6 +840,13 @@ function renderMobile(status: AppStatus) {
               : `<button id="connect-client">${t("mobile.connect")}</button>`
           }
         </div>
+        ${
+          status.clientActive && status.clientPath
+            ? `<p class="status-line" id="client-link">${t("mobile.link", {
+                path: escapeHtml(linkText(status.clientPath, status.clientRttMs)),
+              })}</p>${isRelayPath(status.clientPath) ? `<p class="hint" id="client-link-hint">${t("share.relayHint")}</p>` : ""}`
+            : ""
+        }
         ${status.clientActive ? `<p class="hint">${t("mobile.filesHint")}</p>` : ""}
         ${
           status.clientActive

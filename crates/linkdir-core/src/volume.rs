@@ -8,9 +8,9 @@ use std::sync::Mutex;
 #[cfg(target_os = "android")]
 use std::time::{Duration, Instant};
 
-use linkdir_proto::VolumeStat;
 #[cfg(any(unix, not(any(windows, unix))))]
 use linkdir_proto::ErrorCode;
+use linkdir_proto::VolumeStat;
 
 use crate::error::{CoreError, Result};
 

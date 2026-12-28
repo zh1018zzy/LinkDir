@@ -69,6 +69,8 @@ pub struct ClientStatus {
     pub active: bool,
     pub share_name: String,
     pub invite: String,
+    pub path: String,
+    pub rtt_ms: Option<u32>,
 }
 
 fn runtime() -> &'static Runtime {
@@ -101,10 +103,17 @@ pub fn connect(raw: &str) -> Result<ClientStatus, String> {
     state.last_error.clear();
     state.seen_generation.clear();
     state.opened.clear();
+    let link = state
+        .share
+        .as_ref()
+        .map(|share| share.link_status())
+        .unwrap_or_else(linkdir_core::LinkStatus::unknown);
     Ok(ClientStatus {
         active: true,
         share_name,
         invite: raw.to_string(),
+        path: link.path,
+        rtt_ms: link.rtt_ms,
     })
 }
 
@@ -112,10 +121,17 @@ pub fn restore() -> Result<ClientStatus, String> {
     let path = {
         let state = STATE.lock().expect("手机会话锁");
         if state.share.is_some() {
+            let link = state
+                .share
+                .as_ref()
+                .map(|share| share.link_status())
+                .unwrap_or_else(linkdir_core::LinkStatus::unknown);
             return Ok(ClientStatus {
                 active: true,
                 share_name: state.share_name.clone(),
                 invite: state.invite.clone(),
+                path: link.path,
+                rtt_ms: link.rtt_ms,
             });
         }
         state.storage_dir.as_ref().map(|dir| invite_file(dir))
@@ -141,10 +157,25 @@ pub fn disconnect() {
 
 pub fn status() -> ClientStatus {
     let state = STATE.lock().expect("手机会话锁");
+    let link = state
+        .share
+        .as_ref()
+        .map(|share| share.link_status())
+        .unwrap_or_else(linkdir_core::LinkStatus::unknown);
     ClientStatus {
         active: state.share.is_some(),
         share_name: state.share_name.clone(),
         invite: state.invite.clone(),
+        path: if state.share.is_some() {
+            link.path
+        } else {
+            String::new()
+        },
+        rtt_ms: if state.share.is_some() {
+            link.rtt_ms
+        } else {
+            None
+        },
     }
 }
 
@@ -200,11 +231,7 @@ pub fn unlink(path: &str) -> Result<(), String> {
         .block_on(share.unlink(path))
         .map_err(|err| err.to_string())?;
     drop(state);
-    STATE
-        .lock()
-        .expect("手机会话锁")
-        .opened
-        .remove(path);
+    STATE.lock().expect("手机会话锁").opened.remove(path);
     Ok(())
 }
 
@@ -495,7 +522,9 @@ fn set_error(message: String) {
 }
 
 fn c_string(value: String) -> *mut c_char {
-    CString::new(value).unwrap_or_else(|_| CString::new("").unwrap()).into_raw()
+    CString::new(value)
+        .unwrap_or_else(|_| CString::new("").unwrap())
+        .into_raw()
 }
 
 unsafe fn c_str<'a>(ptr: *const c_char) -> Result<&'a str, String> {
@@ -744,7 +773,10 @@ mod android {
                 .collect();
             serde_json::to_string(&listed).map_err(|err| err.to_string())
         }) {
-            Ok(json) => env.new_string(json).map(|value| value.into_raw()).unwrap_or(std::ptr::null_mut()),
+            Ok(json) => env
+                .new_string(json)
+                .map(|value| value.into_raw())
+                .unwrap_or(std::ptr::null_mut()),
             Err(err) => {
                 crate::set_error(err);
                 std::ptr::null_mut()
@@ -759,7 +791,9 @@ mod android {
         remote: JString,
         local: JString,
     ) -> jint {
-        let (Some(remote), Some(local)) = (java_string(&mut env, remote), java_string(&mut env, local)) else {
+        let (Some(remote), Some(local)) =
+            (java_string(&mut env, remote), java_string(&mut env, local))
+        else {
             return 1;
         };
         match crate::read_to(&remote, &local) {
@@ -778,7 +812,9 @@ mod android {
         local: JString,
         remote: JString,
     ) -> jint {
-        let (Some(local), Some(remote)) = (java_string(&mut env, local), java_string(&mut env, remote)) else {
+        let (Some(local), Some(remote)) =
+            (java_string(&mut env, local), java_string(&mut env, remote))
+        else {
             return 1;
         };
         match crate::write_from(&local, &remote) {
@@ -833,7 +869,8 @@ mod android {
         from: JString,
         to: JString,
     ) -> jint {
-        let (Some(from), Some(to)) = (java_string(&mut env, from), java_string(&mut env, to)) else {
+        let (Some(from), Some(to)) = (java_string(&mut env, from), java_string(&mut env, to))
+        else {
             return 1;
         };
         match crate::rename(&from, &to) {

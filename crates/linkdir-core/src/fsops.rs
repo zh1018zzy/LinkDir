@@ -413,9 +413,7 @@ fn listed_metadata(item: &fs::DirEntry) -> std::io::Result<fs::Metadata> {
     #[cfg(target_os = "android")]
     {
         // 不跟随符号链接，避免列目录时钻进另一个挂载点后卡住。
-        item.path()
-            .symlink_metadata()
-            .or_else(|_| item.metadata())
+        item.path().symlink_metadata().or_else(|_| item.metadata())
     }
     #[cfg(not(target_os = "android"))]
     {

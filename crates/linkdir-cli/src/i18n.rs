@@ -24,7 +24,9 @@ pub fn translate_backend(raw: &str) -> String {
 }
 
 fn env_locale(key: &str) -> Option<String> {
-    std::env::var(key).ok().and_then(|value| normalize_locale(&value))
+    std::env::var(key)
+        .ok()
+        .and_then(|value| normalize_locale(&value))
 }
 
 fn detect_locale() -> String {
@@ -125,7 +127,11 @@ fn translate_code(raw: &str) -> String {
     } else {
         translate_code(detail)
     };
-    let shown = if nested.is_empty() { detail } else { nested.as_str() };
+    let shown = if nested.is_empty() {
+        detail
+    } else {
+        nested.as_str()
+    };
     for prefix in ["error", "hint"] {
         let key = format!("{prefix}.{code}");
         if catalog(locale()).contains_key(&key) || catalog("en").contains_key(&key) {

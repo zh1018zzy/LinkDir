@@ -11,6 +11,7 @@ use tokio::net::TcpStream;
 use crate::error::{CoreError, Result};
 use crate::invite::{Invite, InviteTarget};
 use crate::lease::generate_client_id;
+use crate::link::LinkStatus;
 use crate::session::{local_client_name, ClientKind};
 use crate::tls::connect_tls;
 use crate::transport::SessionStream;
@@ -23,6 +24,13 @@ pub struct Client {
     pub share_name: String,
     pub client_id: String,
     pub lease_ttl_ms: u64,
+}
+
+impl Client {
+    /// 这条客户端连接此刻走的是局域网、直连还是中继。
+    pub fn link_status(&self) -> LinkStatus {
+        self.stream.link_status()
+    }
 }
 
 impl Client {

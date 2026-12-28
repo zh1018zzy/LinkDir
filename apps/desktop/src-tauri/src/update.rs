@@ -43,7 +43,9 @@ pub struct UpdateCheck {
 #[serde(tag = "event", rename_all = "camelCase")]
 pub enum DownloadEvent {
     #[serde(rename_all = "camelCase")]
-    Started { content_length: Option<u64> },
+    Started {
+        content_length: Option<u64>,
+    },
     #[serde(rename_all = "camelCase")]
     Progress {
         downloaded: u64,
@@ -75,17 +77,11 @@ pub enum PackageAction {
 struct ReleaseMeta {
     version: String,
     notes: String,
-    #[cfg_attr(
-        not(any(target_os = "android", target_os = "linux")),
-        allow(dead_code)
-    )]
+    #[cfg_attr(not(any(target_os = "android", target_os = "linux")), allow(dead_code))]
     assets: Vec<ReleaseAsset>,
 }
 
-#[cfg_attr(
-    not(any(target_os = "android", target_os = "linux")),
-    allow(dead_code)
-)]
+#[cfg_attr(not(any(target_os = "android", target_os = "linux")), allow(dead_code))]
 #[derive(Clone)]
 struct ReleaseAsset {
     name: String,
@@ -579,7 +575,11 @@ fn update_dir(app: &AppHandle) -> Result<PathBuf, String> {
 }
 
 fn install_supported() -> bool {
-    if std::env::var("LINKDIR_ALLOW_UPDATE_INSTALL").ok().as_deref() == Some("1") {
+    if std::env::var("LINKDIR_ALLOW_UPDATE_INSTALL")
+        .ok()
+        .as_deref()
+        == Some("1")
+    {
         return true;
     }
     #[cfg(target_os = "android")]

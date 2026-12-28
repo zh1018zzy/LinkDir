@@ -350,17 +350,13 @@ mod tests {
         let root = temp_root();
         let table = LeaseTable::new();
         let ttl = Duration::from_secs(5);
-        let handle = table
-            .open(&root, "clienta", "note.txt", true, ttl)
-            .unwrap();
+        let handle = table.open(&root, "clienta", "note.txt", true, ttl).unwrap();
         let err = table
             .open(&root, "clientb", "note.txt", true, ttl)
             .unwrap_err();
         assert_eq!(err.code(), ErrorCode::Locked);
         table.close("clienta", handle).unwrap();
-        table
-            .open(&root, "clientb", "note.txt", true, ttl)
-            .unwrap();
+        table.open(&root, "clientb", "note.txt", true, ttl).unwrap();
         let _ = fs::remove_dir_all(root);
     }
 

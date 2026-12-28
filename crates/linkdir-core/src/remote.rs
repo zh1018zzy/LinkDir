@@ -12,6 +12,7 @@ use crate::client::Client;
 use crate::error::{CoreError, Result};
 use crate::invite::Invite;
 use crate::lease::generate_client_id;
+use crate::link::{merge_link_status, LinkStatus};
 use crate::session::ClientKind;
 
 type ClientOp<'a, T> = Pin<Box<dyn Future<Output = Result<T>> + Send + 'a>>;
@@ -31,6 +32,8 @@ struct RemoteInner {
     open_writes: AtomicUsize,
     /// 当前仍可能持有范围锁的 `(路径, 主人, 是否 flock)`。
     held_locks: Mutex<HashSet<(String, u64, bool)>>,
+    /// 最近一次看到的网络路径。连接都忙着时，界面仍能显示这份状态。
+    last_link: std::sync::Mutex<LinkStatus>,
 }
 
 impl RemoteShare {
@@ -51,6 +54,7 @@ impl RemoteShare {
             lease_ttl_ms = client.lease_ttl_ms;
             idle.push(client);
         }
+        let last_link = merge_link_status(idle.iter().map(Client::link_status));
         let share = Self {
             inner: Arc::new(RemoteInner {
                 invite,
@@ -60,11 +64,28 @@ impl RemoteShare {
                 lease_ttl_ms,
                 open_writes: AtomicUsize::new(0),
                 held_locks: Mutex::new(HashSet::new()),
+                last_link: std::sync::Mutex::new(last_link),
             }),
             share_name,
         };
         share.spawn_heartbeat();
         Ok(share)
+    }
+
+    /// 挂载或手机访问此刻走的网络路径。打洞成功后会从中继切到直连。
+    pub fn link_status(&self) -> LinkStatus {
+        if let Ok(idle) = self.inner.idle.try_lock() {
+            if !idle.is_empty() {
+                let merged = merge_link_status(idle.iter().map(Client::link_status));
+                *self.inner.last_link.lock().expect("link status mutex") = merged.clone();
+                return merged;
+            }
+        }
+        self.inner
+            .last_link
+            .lock()
+            .expect("link status mutex")
+            .clone()
     }
 
     pub async fn list(&self, path: &str) -> Result<Vec<DirEntry>> {
@@ -341,13 +362,12 @@ impl RemoteShare {
             }
             Err(err) if is_connection_error(&err) => {
                 drop(client);
-                let mut client =
-                    Client::connect_with_id(
-                        &self.inner.invite,
-                        &self.inner.client_id,
-                        self.inner.kind,
-                    )
-                    .await?;
+                let mut client = Client::connect_with_id(
+                    &self.inner.invite,
+                    &self.inner.client_id,
+                    self.inner.kind,
+                )
+                .await?;
                 match op(&mut client).await {
                     Ok(value) => {
                         self.checkin(client).await;
@@ -376,7 +396,9 @@ impl RemoteShare {
     }
 
     async fn checkin(&self, client: Client) {
+        let status = client.link_status();
         self.inner.idle.lock().await.push(client);
+        *self.inner.last_link.lock().expect("link status mutex") = status;
     }
 }
 

@@ -84,10 +84,13 @@ async fn accept_loop(endpoint: Endpoint, config: Arc<ShareConfig>) {
                 match conn.accept_bi().await {
                     Ok((send, recv)) => {
                         let stream = SessionStream::wan(send, recv, conn.clone());
+                        let path_reader = stream.path_reader();
                         let config = Arc::clone(&config);
                         let peer = conn.remote_id().to_string();
                         tokio::spawn(async move {
-                            if let Err(err) = handle_client(stream, config, "wan", peer).await {
+                            if let Err(err) =
+                                handle_client(stream, config, "wan", peer, path_reader).await
+                            {
                                 warn!("跨网客户端结束: {err}");
                             }
                         });

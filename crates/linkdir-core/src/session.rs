@@ -11,6 +11,7 @@ use serde::Serialize;
 use tokio::sync::Notify;
 
 use crate::error::{CoreError, Result};
+use crate::link::{merge_link_status, PathReader};
 use linkdir_proto::ErrorCode;
 
 /// 访问端在握手时声明的用途。
@@ -133,6 +134,10 @@ pub struct AccessSession {
     pub name: String,
     pub transport: String,
     pub peer: String,
+    /// 此刻选中的路径：lan / direct / relay / mixed / unknown。
+    pub path: String,
+    /// 选中路径的往返延迟，毫秒。
+    pub rtt_ms: Option<u32>,
     pub connections: u32,
     pub connected_secs: u64,
     pub idle_secs: u64,
@@ -160,6 +165,8 @@ struct LiveSession {
     connected_at: Instant,
     last_seen: Instant,
     kick: Arc<Notify>,
+    next_path_token: u64,
+    paths: Vec<(u64, PathReader)>,
 }
 
 /// 一条连接在会话表中的登记。丢弃时减少连接计数。
@@ -167,6 +174,7 @@ pub struct SessionGuard {
     table: Arc<SessionTable>,
     client_id: String,
     kick: Arc<Notify>,
+    path_token: u64,
 }
 
 impl SessionGuard {
@@ -181,7 +189,7 @@ impl SessionGuard {
 
 impl Drop for SessionGuard {
     fn drop(&mut self) {
-        self.table.leave(&self.client_id);
+        self.table.leave(&self.client_id, self.path_token);
     }
 }
 
@@ -202,6 +210,7 @@ impl SessionTable {
         name: &str,
         transport: &str,
         peer: &str,
+        path_reader: PathReader,
     ) -> SessionGuard {
         let mut inner = self.lock();
         let now = Instant::now();
@@ -217,6 +226,8 @@ impl SessionTable {
                 connected_at: now,
                 last_seen: now,
                 kick: Arc::new(Notify::new()),
+                next_path_token: 0,
+                paths: Vec::new(),
             });
         session.connections = session.connections.saturating_add(1);
         session.last_seen = now;
@@ -226,10 +237,14 @@ impl SessionTable {
         if session.kind == ClientKind::Unknown {
             session.kind = kind;
         }
+        let path_token = session.next_path_token;
+        session.next_path_token = session.next_path_token.saturating_add(1);
+        session.paths.push((path_token, path_reader));
         SessionGuard {
             table: Arc::clone(self),
             client_id: client_id.to_string(),
             kick: Arc::clone(&session.kick),
+            path_token,
         }
     }
 
@@ -245,15 +260,22 @@ impl SessionTable {
             .lock()
             .sessions
             .iter()
-            .map(|(client_id, session)| LiveSessionView {
-                client_id: client_id.clone(),
-                kind: session.kind.as_str().to_string(),
-                name: session.name.clone(),
-                transport: session.transport.clone(),
-                peer: session.peer.clone(),
-                connections: session.connections,
-                connected_secs: now.saturating_duration_since(session.connected_at).as_secs(),
-                idle_secs: now.saturating_duration_since(session.last_seen).as_secs(),
+            .map(|(client_id, session)| {
+                let link = merge_link_status(session.paths.iter().map(|(_, reader)| reader()));
+                LiveSessionView {
+                    client_id: client_id.clone(),
+                    kind: session.kind.as_str().to_string(),
+                    name: session.name.clone(),
+                    transport: session.transport.clone(),
+                    peer: session.peer.clone(),
+                    path: link.path,
+                    rtt_ms: link.rtt_ms,
+                    connections: session.connections,
+                    connected_secs: now
+                        .saturating_duration_since(session.connected_at)
+                        .as_secs(),
+                    idle_secs: now.saturating_duration_since(session.last_seen).as_secs(),
+                }
             })
             .collect();
         sessions.sort_by(|left, right| left.client_id.cmp(&right.client_id));
@@ -263,10 +285,7 @@ impl SessionTable {
     pub fn kick(&self, client_id: &str) -> Result<()> {
         let mut inner = self.lock();
         let Some(session) = inner.sessions.get(client_id) else {
-            return Err(CoreError::protocol(
-                ErrorCode::NotFound,
-                "访问会话不存在",
-            ));
+            return Err(CoreError::protocol(ErrorCode::NotFound, "访问会话不存在"));
         };
         session.kick.notify_waiters();
         inner.kicked.insert(client_id.to_string());
@@ -277,11 +296,12 @@ impl SessionTable {
         self.lock().kicked.contains(client_id)
     }
 
-    fn leave(&self, client_id: &str) {
+    fn leave(&self, client_id: &str, path_token: u64) {
         let mut inner = self.lock();
         let Some(session) = inner.sessions.get_mut(client_id) else {
             return;
         };
+        session.paths.retain(|(token, _)| *token != path_token);
         session.connections = session.connections.saturating_sub(1);
         if session.connections == 0 {
             inner.sessions.remove(client_id);
@@ -300,6 +320,8 @@ pub struct LiveSessionView {
     pub name: String,
     pub transport: String,
     pub peer: String,
+    pub path: String,
+    pub rtt_ms: Option<u32>,
     pub connections: u32,
     pub connected_secs: u64,
     pub idle_secs: u64,

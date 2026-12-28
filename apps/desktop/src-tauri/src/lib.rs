@@ -1,9 +1,9 @@
 //! LinkDir 桌面端：共享、挂载、托盘常驻。
 
-mod i18n;
-mod update;
 #[cfg(target_os = "android")]
 mod android;
+mod i18n;
+mod update;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -18,9 +18,9 @@ use tauri::image::Image;
 use tauri::menu::{Menu, MenuItem};
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Manager};
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 use tauri::WindowEvent;
+use tauri::{AppHandle, Manager};
 use tokio::sync::Mutex;
 
 /// 当前共享会话。停止时关闭局域网和跨网监听。
@@ -34,6 +34,7 @@ struct ShareSession {
 struct MountSession {
     mountpoint: String,
     share_name: String,
+    share: Arc<RemoteShare>,
     handle: MountHandle,
 }
 
@@ -66,6 +67,8 @@ struct MountStatus {
     active: bool,
     mountpoint: Option<String>,
     share_name: Option<String>,
+    path: Option<String>,
+    rtt_ms: Option<u32>,
 }
 
 #[derive(Serialize)]
@@ -82,6 +85,8 @@ struct AppStatus {
     android: bool,
     client_active: bool,
     client_share_name: Option<String>,
+    client_path: Option<String>,
+    client_rtt_ms: Option<u32>,
 }
 
 #[tauri::command]
@@ -103,10 +108,15 @@ async fn get_status(state: tauri::State<'_, AppState>) -> Result<AppStatus, Stri
                     .map(|item| item.runtime.sessions())
                     .unwrap_or_default(),
             },
-            MountStatus {
-                active: inner.mount.is_some(),
-                mountpoint: inner.mount.as_ref().map(|item| item.mountpoint.clone()),
-                share_name: inner.mount.as_ref().map(|item| item.share_name.clone()),
+            {
+                let link = inner.mount.as_ref().map(|item| item.share.link_status());
+                MountStatus {
+                    active: inner.mount.is_some(),
+                    mountpoint: inner.mount.as_ref().map(|item| item.mountpoint.clone()),
+                    share_name: inner.mount.as_ref().map(|item| item.share_name.clone()),
+                    path: link.as_ref().map(|item| item.path.clone()),
+                    rtt_ms: link.and_then(|item| item.rtt_ms),
+                }
             },
         )
     };
@@ -125,11 +135,27 @@ async fn get_status(state: tauri::State<'_, AppState>) -> Result<AppStatus, Stri
         default_mountpoint: default_mountpoint(),
         mobile: is_mobile(),
         android: cfg!(target_os = "android"),
-        client_active: linkdir_mobile::status().active,
+        client_active: {
+            let client = linkdir_mobile::status();
+            client.active
+        },
         client_share_name: {
             let name = linkdir_mobile::status().share_name;
-            if name.is_empty() { None } else { Some(name) }
+            if name.is_empty() {
+                None
+            } else {
+                Some(name)
+            }
         },
+        client_path: {
+            let path = linkdir_mobile::status().path;
+            if path.is_empty() {
+                None
+            } else {
+                Some(path)
+            }
+        },
+        client_rtt_ms: linkdir_mobile::status().rtt_ms,
     })
 }
 
@@ -222,15 +248,18 @@ async fn mount_invite(
     }
 
     let parsed = Invite::parse(&invite).map_err(|err| err.to_string())?;
-    let share = RemoteShare::connect(parsed, 4)
-        .await
-        .map_err(|err| format!("connect_failed:{err}"))?;
+    let share = Arc::new(
+        RemoteShare::connect(parsed, 4)
+            .await
+            .map_err(|err| format!("connect_failed:{err}"))?,
+    );
     let share_name = share.share_name.clone();
     let mountpoint = normalize_mountpoint(&mountpoint);
     // 挂载会同步等待系统驱动，放到阻塞线程，避免卡住界面命令队列。
     let mountpoint_for_task = mountpoint.clone();
+    let share_for_task = Arc::clone(&share);
     let handle =
-        tokio::task::spawn_blocking(move || mount_share(Arc::new(share), &mountpoint_for_task))
+        tokio::task::spawn_blocking(move || mount_share(share_for_task, &mountpoint_for_task))
             .await
             .map_err(|err| format!("mount_task_failed:{err}"))?
             .map_err(|err| format!("mount_failed:{err}"))?;
@@ -245,6 +274,7 @@ async fn mount_invite(
     inner.mount = Some(MountSession {
         mountpoint,
         share_name,
+        share,
         handle,
     });
     drop(inner);
@@ -478,6 +508,8 @@ struct RemoteEntry {
 struct ClientView {
     active: bool,
     share_name: String,
+    path: String,
+    rtt_ms: Option<u32>,
 }
 
 impl From<linkdir_mobile::ClientStatus> for ClientView {
@@ -485,6 +517,8 @@ impl From<linkdir_mobile::ClientStatus> for ClientView {
         Self {
             active: status.active,
             share_name: status.share_name,
+            path: status.path,
+            rtt_ms: status.rtt_ms,
         }
     }
 }
@@ -650,7 +684,10 @@ fn mount_runtime_status() -> (bool, String) {
             (false, "macfuse_missing".into())
         }
     }
-    #[cfg(all(unix, not(any(target_os = "macos", target_os = "android", target_os = "ios"))))]
+    #[cfg(all(
+        unix,
+        not(any(target_os = "macos", target_os = "android", target_os = "ios"))
+    ))]
     {
         if fuse_ready() {
             (true, "fuse_ready".into())
@@ -733,19 +770,19 @@ fn show_main(app: &AppHandle) {
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn current_locale(app: &AppHandle) -> String {
     app.try_state::<AppState>()
-        .and_then(|state| {
-            state
-                .locale
-                .lock()
-                .ok()
-                .map(|value| value.clone())
-        })
+        .and_then(|state| state.locale.lock().ok().map(|value| value.clone()))
         .unwrap_or_else(i18n::detect_locale)
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn tray_menu(app: &AppHandle, locale: &str) -> tauri::Result<Menu<tauri::Wry>> {
-    let open = MenuItem::with_id(app, "open", i18n::t(locale, "tray.open"), true, None::<&str>)?;
+    let open = MenuItem::with_id(
+        app,
+        "open",
+        i18n::t(locale, "tray.open"),
+        true,
+        None::<&str>,
+    )?;
     let stop_share_item = MenuItem::with_id(
         app,
         "stop-share",
@@ -760,7 +797,13 @@ fn tray_menu(app: &AppHandle, locale: &str) -> tauri::Result<Menu<tauri::Wry>> {
         true,
         None::<&str>,
     )?;
-    let quit = MenuItem::with_id(app, "quit", i18n::t(locale, "tray.quit"), true, None::<&str>)?;
+    let quit = MenuItem::with_id(
+        app,
+        "quit",
+        i18n::t(locale, "tray.quit"),
+        true,
+        None::<&str>,
+    )?;
     Menu::with_items(app, &[&open, &stop_share_item, &unmount, &quit])
 }
 

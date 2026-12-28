@@ -52,7 +52,10 @@ async fn mobile_upload_edit_and_write_back() {
         .unwrap()
         .unwrap();
     assert_eq!(report.written, vec!["hello.txt".to_string()]);
-    assert_eq!(fs::read(root.join("hello.txt")).unwrap(), b"edited on phone");
+    assert_eq!(
+        fs::read(root.join("hello.txt")).unwrap(),
+        b"edited on phone"
+    );
 
     let upload = temp_dir("upload").join("note.txt");
     fs::write(&upload, b"uploaded").unwrap();

@@ -10,11 +10,12 @@ use anyhow::{bail, Context, Result};
 use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
 use i18n::{t, tf, translate_backend};
 use linkdir_core::{
-    generate_token, AccessSession, Client, Invite, RemoteShare, ShareConfig, ShareRuntime,
+    generate_token, AccessSession, Client, Invite, LinkStatus, RemoteShare, ShareConfig,
+    ShareRuntime,
 };
-use tokio::io::{AsyncBufReadExt, BufReader};
 use linkdir_mount::mount_share;
 use linkdir_proto::DEFAULT_PORT;
+use tokio::io::{AsyncBufReadExt, BufReader};
 use tracing_subscriber::EnvFilter;
 
 #[derive(Debug, Parser)]
@@ -308,11 +309,26 @@ async fn mount_remote(raw: &str, mountpoint: &str) -> Result<()> {
         .await
         .with_context(|| t("cli.connectFailed"))?;
     println!("{}", tf("cli.connected", &[("name", &share.share_name)]));
+    print_link(&share.link_status());
     let mountpoint = normalize_mountpoint(mountpoint);
-    let handle = mount_share(Arc::new(share), &mountpoint).map_err(localize_error)?;
+    let share = Arc::new(share);
+    let handle = mount_share(Arc::clone(&share), &mountpoint).map_err(localize_error)?;
     println!("{}", tf("cli.mounted", &[("mountpoint", &mountpoint)]));
     println!("{}", t("cli.mountHint"));
-    tokio::signal::ctrl_c().await?;
+    let mut last_link = link_fingerprint(&share.link_status());
+    loop {
+        tokio::select! {
+            _ = tokio::signal::ctrl_c() => break,
+            _ = tokio::time::sleep(Duration::from_secs(2)) => {
+                let status = share.link_status();
+                let now = link_fingerprint(&status);
+                if now != last_link {
+                    print_link(&status);
+                    last_link = now;
+                }
+            }
+        }
+    }
     handle.unmount();
     println!("{}", tf("cli.unmounted", &[("mountpoint", &mountpoint)]));
     Ok(())
@@ -408,10 +424,11 @@ fn session_fingerprint(sessions: &[AccessSession]) -> String {
         .iter()
         .map(|item| {
             format!(
-                "{}:{}:{}:{}:{}",
+                "{}:{}:{}:{}:{}:{}",
                 item.client_id,
                 item.kind,
                 item.connections,
+                item.path,
                 item.write_paths.join(","),
                 item.lock_paths.join(",")
             )
@@ -425,14 +442,20 @@ fn print_sessions(sessions: &[AccessSession]) {
         println!("{}", t("cli.sessionsEmpty"));
         return;
     }
-    println!("{}", tf("cli.sessionsCount", &[("count", &sessions.len().to_string())]));
+    println!(
+        "{}",
+        tf(
+            "cli.sessionsCount",
+            &[("count", &sessions.len().to_string())]
+        )
+    );
     for item in sessions {
         println!(
             "  {}  {}  {}  {}  {}s/{}s  {}  {}",
             short_id(&item.client_id),
             item.kind,
             item.name,
-            item.transport,
+            format_link(&item.path, item.rtt_ms, &item.transport),
             item.connected_secs,
             item.idle_secs,
             if item.write_paths.is_empty() {
@@ -463,14 +486,18 @@ fn handle_share_command(runtime: &ShareRuntime, line: &str) {
             return;
         }
         let sessions = runtime.sessions();
-        let Some(target) = sessions.iter().find(|item| {
-            item.client_id == id || item.client_id.starts_with(id)
-        }) else {
+        let Some(target) = sessions
+            .iter()
+            .find(|item| item.client_id == id || item.client_id.starts_with(id))
+        else {
             println!("{}", t("cli.sessionMissing"));
             return;
         };
         match runtime.kick_session(&target.client_id) {
-            Ok(()) => println!("{}", tf("cli.kicked", &[("id", &short_id(&target.client_id))])),
+            Ok(()) => println!(
+                "{}",
+                tf("cli.kicked", &[("id", &short_id(&target.client_id))])
+            ),
             Err(err) => println!("{}", translate_backend(&err.to_string())),
         }
         return;
@@ -482,12 +509,59 @@ fn short_id(client_id: &str) -> String {
     client_id.chars().take(8).collect()
 }
 
+fn path_label(path: &str, transport: &str) -> String {
+    let value = if path.is_empty() {
+        if transport == "wan" {
+            "unknown"
+        } else {
+            "lan"
+        }
+    } else {
+        path
+    };
+    match value {
+        "lan" => t("share.pathLan"),
+        "direct" => t("share.pathDirect"),
+        "relay" => t("share.pathRelay"),
+        "mixed" => t("share.pathMixed"),
+        _ => t("share.pathUnknown"),
+    }
+}
+
+fn format_link(path: &str, rtt_ms: Option<u32>, transport: &str) -> String {
+    let mut text = path_label(path, transport);
+    if let Some(ms) = rtt_ms {
+        text.push_str(" · ");
+        text.push_str(&tf("share.rtt", &[("ms", &ms.to_string())]));
+    }
+    text
+}
+
+fn link_fingerprint(status: &LinkStatus) -> String {
+    status.path.clone()
+}
+
+fn print_link(status: &LinkStatus) {
+    eprintln!(
+        "{}",
+        tf(
+            "cli.link",
+            &[("path", &format_link(&status.path, status.rtt_ms, ""))]
+        )
+    );
+    if status.is_relay_like() {
+        eprintln!("{}", t("share.relayHint"));
+    }
+}
+
 async fn connect(raw: &str) -> Result<Client> {
     let invite = Invite::parse(raw).map_err(localize_error)?;
     let encoded = invite.encode();
-    Client::connect(&invite).await.with_context(|| {
-        tf("cli.connectInviteFailed", &[("invite", &encoded)])
-    })
+    let client = Client::connect(&invite)
+        .await
+        .with_context(|| tf("cli.connectInviteFailed", &[("invite", &encoded)]))?;
+    print_link(&client.link_status());
+    Ok(client)
 }
 
 async fn check_update() -> Result<()> {
@@ -502,7 +576,10 @@ async fn check_update() -> Result<()> {
             "{}",
             tf(
                 "cli.updateAvailable",
-                &[("current", current), ("latest", latest.trim_start_matches('v'))]
+                &[
+                    ("current", current),
+                    ("latest", latest.trim_start_matches('v'))
+                ]
             )
         );
         println!("{}", t("cli.updateDownload"));

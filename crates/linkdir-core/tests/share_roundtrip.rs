@@ -4,7 +4,8 @@ use std::path::PathBuf;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use linkdir_core::{
-    generate_client_id, serve_on, Client, ClientKind, Invite, RemoteShare, ShareConfig, ShareRuntime,
+    generate_client_id, serve_on, Client, ClientKind, Invite, LinkStatus, RemoteShare, ShareConfig,
+    ShareRuntime,
 };
 
 fn temp_dir(prefix: &str) -> PathBuf {
@@ -323,6 +324,20 @@ async fn wan_invite_list_read_write() {
     let invite = Invite::parse(&raw).unwrap();
     assert!(invite.is_wan());
     let mut client = Client::connect(&invite).await.unwrap();
+    let client_link = wait_wan_path(|| client.link_status()).await;
+    assert!(
+        client_link.path == "direct" || client_link.path == "relay",
+        "跨网客户端路径是 {}",
+        client_link.path
+    );
+    wait_runtime_sessions(&runtime, 1).await;
+    let sessions = runtime.sessions();
+    assert_eq!(sessions[0].transport, "wan");
+    assert!(
+        sessions[0].path == "direct" || sessions[0].path == "relay" || sessions[0].path == "mixed",
+        "跨网共享端路径是 {}",
+        sessions[0].path
+    );
     let content = client.read_all("hello.txt").await.unwrap();
     assert_eq!(content, b"hello wan");
     client
@@ -363,6 +378,27 @@ async fn wait_session_count(config: &ShareConfig, count: usize) {
     );
 }
 
+async fn wait_runtime_sessions(runtime: &ShareRuntime, count: usize) {
+    for _ in 0..50 {
+        if runtime.sessions().len() == count {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    panic!("访问会话数量是 {}，期望 {count}", runtime.sessions().len());
+}
+
+async fn wait_wan_path(mut read: impl FnMut() -> LinkStatus) -> LinkStatus {
+    for _ in 0..40 {
+        let status = read();
+        if status.path == "direct" || status.path == "relay" || status.path == "mixed" {
+            return status;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    read()
+}
+
 #[tokio::test]
 async fn share_lists_cli_session_and_drops_it_on_disconnect() {
     let root = temp_dir("session");
@@ -381,6 +417,8 @@ async fn share_lists_cli_session_and_drops_it_on_disconnect() {
     let sessions = inspect.access_sessions();
     assert_eq!(sessions[0].kind, "cli");
     assert_eq!(sessions[0].transport, "lan");
+    assert_eq!(sessions[0].path, "lan");
+    assert_eq!(client.link_status().path, "lan");
     assert_eq!(sessions[0].client_id, client.client_id);
     assert!(!sessions[0].name.is_empty());
     assert_eq!(sessions[0].connections, 1);

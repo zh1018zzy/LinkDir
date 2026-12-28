@@ -10,6 +10,8 @@ use tokio::net::TcpStream;
 use tokio_rustls::client::TlsStream as ClientTlsStream;
 use tokio_rustls::server::TlsStream as ServerTlsStream;
 
+use crate::link::{inspect_wan, lan_path_reader, wan_path_reader, LinkStatus, PathReader};
+
 /// 一条已经建立的共享会话。
 pub enum SessionStream {
     LanClient(ClientTlsStream<TcpStream>),
@@ -17,7 +19,7 @@ pub enum SessionStream {
     Wan {
         io: Join<iroh::endpoint::RecvStream, iroh::endpoint::SendStream>,
         // 连接必须跟着流一起活着，否则 QUIC 会话会被提前关掉。
-        _conn: Connection,
+        conn: Connection,
     },
 }
 
@@ -37,7 +39,23 @@ impl SessionStream {
     ) -> Self {
         Self::Wan {
             io: tokio::io::join(recv, send),
-            _conn: conn,
+            conn,
+        }
+    }
+
+    /// 此刻这条会话选中的网络路径。
+    pub fn link_status(&self) -> LinkStatus {
+        match self {
+            Self::LanClient(_) | Self::LanServer(_) => LinkStatus::lan(),
+            Self::Wan { conn, .. } => inspect_wan(conn),
+        }
+    }
+
+    /// 生成可反复查询的路径读取器，给共享端会话列表用。
+    pub fn path_reader(&self) -> PathReader {
+        match self {
+            Self::LanClient(_) | Self::LanServer(_) => lan_path_reader(),
+            Self::Wan { conn, .. } => wan_path_reader(conn.clone()),
         }
     }
 }
