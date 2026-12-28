@@ -7,7 +7,12 @@ OUT="$ROOT/dist-artifacts"
 TARGET_DIR="${CARGO_TARGET_DIR:-$ROOT/target}"
 PROFILE_DIR="$TARGET_DIR/release"
 PLATFORM="${ARTIFACT_PLATFORM:-unknown}"
-VERSION="$(python3 -c "import pathlib,re; text=pathlib.Path('$ROOT/Cargo.toml').read_text(); print(re.search(r'(?m)^version = \"([^\"]+)\"', text).group(1))")"
+# 用 bash 读版本号。Windows Git Bash 的 /d/... 路径交给 Windows 版 Python 时会被当成 UNC 路径而读失败。
+VERSION="$(awk -F '"' '/^version = "/ { print $2; exit }' "$ROOT/Cargo.toml")"
+if [[ -z "${VERSION}" ]]; then
+  echo "missing version in Cargo.toml" >&2
+  exit 1
+fi
 
 if [[ -n "${ARTIFACT_TARGET:-}" ]]; then
   PROFILE_DIR="$TARGET_DIR/${ARTIFACT_TARGET}/release"
