@@ -58,6 +58,7 @@ jobs:
             librsvg2-dev \
             patchelf \
             pkg-config \
+            rpm \
             xdg-utils
 
       - name: Install LLVM for Windows bindgen

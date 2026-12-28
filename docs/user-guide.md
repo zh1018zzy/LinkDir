@@ -45,17 +45,23 @@
 | 系统 | 桌面安装包 | 命令行程序 |
 | --- | --- | --- |
 | Windows | `LinkDir_<版本>_x64-setup.exe` | `linkdir-windows-x86_64.exe` |
-| Linux | `LinkDir_<版本>_amd64.deb` 或 `LinkDir_<版本>_amd64.AppImage` | `linkdir-linux-x86_64` |
+| Linux | `LinkDir_<版本>_amd64.deb`、`LinkDir-<版本>-1.x86_64.rpm` 或 `LinkDir_<版本>_amd64.AppImage` | `linkdir-linux-x86_64` |
 | macOS Apple Silicon | `LinkDir_<版本>_aarch64.dmg` | `linkdir-macos-aarch64` |
 | macOS Intel | `LinkDir_<版本>_x64.dmg` | `linkdir-macos-x86_64` |
 
 `<版本>` 是发布号，例如 `0.1.3`。同一发布页上还有 Android 的 `LinkDir_<版本>_android.apk`，以及未签名的 iOS 包 `LinkDir.ipa`。普通 iPhone 安装 iOS 包需要 Apple 开发者签名。
 
 - Windows：运行桌面安装包。若本机还没有 WinFsp，安装过程会尝试静默安装。命令行程序下载后可以直接运行，也可以改名为 `linkdir.exe` 再放到 PATH 里
-- Linux：可安装 `.deb`，或给 AppImage / 命令行程序执行权限后直接运行。挂载前先安装 FUSE，例如 Debian / Ubuntu：
+- Linux：Debian / Ubuntu 安装 `.deb`，Fedora / RHEL / openSUSE 安装 `.rpm`，或给 AppImage / 命令行程序执行权限后直接运行。挂载前先安装 FUSE。Debian / Ubuntu：
 
 ```bash
 sudo apt-get install fuse3
+```
+
+Fedora / RHEL：
+
+```bash
+sudo dnf install fuse3
 ```
 
 - macOS：打开 `.dmg`，把应用放到“应用程序”。挂载前先安装 macFUSE，并按系统提示允许系统扩展。命令行程序需要先执行 `chmod +x`
@@ -69,7 +75,7 @@ sudo apt-get install fuse3
 桌面端、Android 和 iPhone 打开后会检查 GitHub 上的最新版本。窗口底部可以看到当前版本，也可以点“检查更新”。
 
 - Windows、macOS，以及 Linux 的 AppImage：确认后会下载并安装，然后重新打开莲匣
-- Linux 如果是用 `.deb` 安装的：会下载新的安装包并打开它
+- Linux 如果是用 `.deb` 或 `.rpm` 安装的：会下载对应的新安装包并打开它
 - Android：确认后会下载安装包，并交给系统安装。第一次可能需要允许莲匣安装应用
 - iPhone：目前只能打开发布页，再按原来的方式安装
 - 如果正在共享、挂载或连接，更新前会先确认。更新会中断这些连接

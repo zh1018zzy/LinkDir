@@ -17,6 +17,9 @@ if [[ -d "$ANDROID/app/src/main" ]]; then
   DEST="$ANDROID/app/src/main/java/app/linkdir/desktop"
   mkdir -p "$DEST"
   cp "$MOBILE/android/"*.kt "$DEST/"
+  # 正式包默认开启 minify。Rust 按名字调用 LinkDirHost，必须留下这些类和方法。
+  cp "$MOBILE/android/proguard-linkdir.pro" "$ANDROID/app/proguard-linkdir.pro"
+  echo "applied Android JNI keep rules"
   MANIFEST="$ANDROID/app/src/main/AndroidManifest.xml"
   python3 - "$MANIFEST" <<'PY'
 import pathlib, sys

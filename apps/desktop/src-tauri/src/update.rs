@@ -66,6 +66,8 @@ pub enum PackageAction {
     AndroidApk,
     #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     LinuxDeb,
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    LinuxRpm,
     OpenPage,
 }
 
@@ -152,7 +154,7 @@ pub async fn install(
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
         #[cfg(target_os = "linux")]
-        if linux_uses_deb() {
+        if linux_uses_native_package() {
             return install_package(app, state, on_event).await;
         }
         let update = state
@@ -203,8 +205,8 @@ async fn prepare_pending(
         #[cfg(not(target_os = "linux"))]
         let _ = meta;
         #[cfg(target_os = "linux")]
-        if linux_uses_deb() {
-            let package = linux_deb_package(meta).await?;
+        if linux_uses_native_package() {
+            let package = linux_native_package(meta).await?;
             store_package(state, package)?;
             return Ok((install_supported(), "package".into()));
         }
@@ -301,7 +303,7 @@ async fn install_package(
         PackageAction::OpenPage => {
             crate::open_external_url(RELEASES_PAGE).map_err(|err| format!("open_url_failed:{err}"))
         }
-        PackageAction::AndroidApk | PackageAction::LinuxDeb => {
+        PackageAction::AndroidApk | PackageAction::LinuxDeb | PackageAction::LinuxRpm => {
             if !install_supported() {
                 return crate::open_external_url(RELEASES_PAGE)
                     .map_err(|err| format!("open_url_failed:{err}"));
@@ -314,7 +316,7 @@ async fn install_package(
             let _ = on_event.send(DownloadEvent::Finished);
             match package.action {
                 PackageAction::AndroidApk => install_android_apk(&path),
-                PackageAction::LinuxDeb => open_local_package(&path),
+                PackageAction::LinuxDeb | PackageAction::LinuxRpm => open_local_package(&path),
                 PackageAction::OpenPage => Ok(()),
             }
         }
@@ -322,8 +324,16 @@ async fn install_package(
 }
 
 async fn fetch_release_meta() -> Result<ReleaseMeta, String> {
-    if let Ok(meta) = fetch_latest_json().await {
+    if let Ok(mut meta) = fetch_latest_json().await {
         if !meta.version.is_empty() {
+            if meta.assets.is_empty() {
+                if let Ok(api) = fetch_github_api().await {
+                    meta.assets = api.assets;
+                    if meta.notes.is_empty() {
+                        meta.notes = api.notes;
+                    }
+                }
+            }
             return Ok(meta);
         }
     }
@@ -397,10 +407,23 @@ async fn android_package(meta: &ReleaseMeta) -> Result<PackageUpdate, String> {
 }
 
 #[cfg(target_os = "linux")]
-async fn linux_deb_package(meta: &ReleaseMeta) -> Result<PackageUpdate, String> {
+async fn linux_native_package(meta: &ReleaseMeta) -> Result<PackageUpdate, String> {
     let version = normalize_version(&meta.version);
+    if linux_uses_rpm() {
+        let fallback = format!("LinkDir-{version}-1.x86_64.rpm");
+        let file_name = asset_name_ending_with(meta, ".rpm").unwrap_or(fallback);
+        return package_from_release(meta, &version, &file_name, PackageAction::LinuxRpm).await;
+    }
     let file_name = format!("LinkDir_{version}_amd64.deb");
     package_from_release(meta, &version, &file_name, PackageAction::LinuxDeb).await
+}
+
+#[cfg(target_os = "linux")]
+fn asset_name_ending_with(meta: &ReleaseMeta, suffix: &str) -> Option<String> {
+    meta.assets
+        .iter()
+        .find(|asset| asset.name.ends_with(suffix))
+        .map(|asset| asset.name.clone())
 }
 
 #[cfg(any(target_os = "android", target_os = "linux"))]
@@ -567,8 +590,58 @@ fn install_supported() -> bool {
 }
 
 #[cfg(target_os = "linux")]
-fn linux_uses_deb() -> bool {
+fn linux_uses_native_package() -> bool {
     std::env::var_os("APPIMAGE").is_none()
+}
+
+#[cfg(target_os = "linux")]
+fn linux_uses_rpm() -> bool {
+    if let Ok(exe) = std::env::current_exe() {
+        if command_owns_path("rpm", &["-qf"], &exe) {
+            return true;
+        }
+        if command_owns_path("dpkg", &["-S"], &exe) {
+            return false;
+        }
+    }
+    linux_os_looks_like_rpm()
+}
+
+#[cfg(target_os = "linux")]
+fn command_owns_path(program: &str, args: &[&str], path: &std::path::Path) -> bool {
+    std::process::Command::new(program)
+        .args(args)
+        .arg(path)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .map(|status| status.success())
+        .unwrap_or(false)
+}
+
+#[cfg(target_os = "linux")]
+fn linux_os_looks_like_rpm() -> bool {
+    let Ok(text) = std::fs::read_to_string("/etc/os-release") else {
+        return false;
+    };
+    let lowered = text.to_ascii_lowercase();
+    [
+        "id=fedora",
+        "id=rhel",
+        "id=centos",
+        "id=rocky",
+        "id=almalinux",
+        "id=ol",
+        "id=opensuse",
+        "id_like=fedora",
+        "id_like=rhel",
+        "id_like=suse",
+        "id_like=\"rhel",
+        "id_like=\"fedora",
+        "id_like=\"suse",
+    ]
+    .iter()
+    .any(|needle| lowered.contains(needle))
 }
 
 fn install_android_apk(path: &Path) -> Result<(), String> {

@@ -178,5 +178,12 @@ fn with_env<T>(f: impl FnOnce(&mut JNIEnv) -> Result<T, String>) -> Result<T, St
     let mut env = vm
         .attach_current_thread()
         .map_err(|err| err.to_string())?;
-    f(&mut env)
+    let result = f(&mut env);
+    // jni 0.21 遇到 Java 异常只返回错误，不会清掉 pending exception。
+    // 带着未处理异常 DetachCurrentThread 时，Android ART 会直接杀掉进程。
+    if env.exception_check().unwrap_or(false) {
+        let _ = env.exception_describe();
+        let _ = env.exception_clear();
+    }
+    result
 }

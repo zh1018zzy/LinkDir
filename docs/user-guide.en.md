@@ -45,17 +45,23 @@ Download the files for your system from [GitHub Releases](https://github.com/zh1
 | System | Desktop package | CLI binary |
 | --- | --- | --- |
 | Windows | `LinkDir_<version>_x64-setup.exe` | `linkdir-windows-x86_64.exe` |
-| Linux | `LinkDir_<version>_amd64.deb` or `LinkDir_<version>_amd64.AppImage` | `linkdir-linux-x86_64` |
+| Linux | `LinkDir_<version>_amd64.deb`, `LinkDir-<version>-1.x86_64.rpm`, or `LinkDir_<version>_amd64.AppImage` | `linkdir-linux-x86_64` |
 | macOS Apple Silicon | `LinkDir_<version>_aarch64.dmg` | `linkdir-macos-aarch64` |
 | macOS Intel | `LinkDir_<version>_x64.dmg` | `linkdir-macos-x86_64` |
 
 `<version>` is the release number, such as `0.1.3`. The same release page also has the Android `LinkDir_<version>_android.apk` and the unsigned iOS `LinkDir.ipa`. Installing the iOS package on a normal iPhone needs Apple developer signing.
 
 - Windows: run the desktop installer. If WinFsp is missing, setup tries to install it silently. You can run the CLI binary as downloaded, or rename it to `linkdir.exe` and put it on PATH
-- Linux: install the `.deb`, or mark the AppImage / CLI binary executable. Install FUSE before mounting, for example on Debian / Ubuntu:
+- Linux: install the `.deb` on Debian / Ubuntu, the `.rpm` on Fedora / RHEL / openSUSE, or mark the AppImage / CLI binary executable. Install FUSE before mounting. On Debian / Ubuntu:
 
 ```bash
 sudo apt-get install fuse3
+```
+
+On Fedora / RHEL:
+
+```bash
+sudo dnf install fuse3
 ```
 
 - macOS: open the `.dmg` and move the app to Applications. Install macFUSE before mounting and allow the system extension if prompted. Make the CLI binary executable with `chmod +x`
@@ -69,7 +75,7 @@ Later commands in this guide use `linkdir`. On Windows, if you did not rename th
 The desktop app, Android, and iPhone check GitHub for the latest version after opening. The current version is shown at the bottom of the window, and you can tap Check for updates.
 
 - Windows, macOS, and the Linux AppImage: after you confirm, the app downloads, installs, and reopens
-- Linux installed from a `.deb`: the app downloads the new package and opens it
+- Linux installed from a `.deb` or `.rpm`: the app downloads the matching new package and opens it
 - Android: after you confirm, the app downloads the package and hands it to the system installer. The first time, you may need to allow LinkDir to install apps
 - iPhone: the app can only open the release page. Install the new package the same way as before
 - If a share, mount, or connection is active, the app asks first. Updating disconnects it

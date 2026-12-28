@@ -61,6 +61,7 @@ case "$PLATFORM" in
   linux-x86_64)
     copy_cli "$PROFILE_DIR/linkdir" "linkdir-linux-x86_64"
     copy_glob "$PROFILE_DIR/bundle/deb/*.deb"
+    copy_glob "$PROFILE_DIR/bundle/rpm/*.rpm"
     copy_glob "$PROFILE_DIR/bundle/appimage/*.AppImage"
     copy_glob "$PROFILE_DIR/bundle/appimage/*.AppImage.sig"
     ;;
