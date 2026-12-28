@@ -108,10 +108,10 @@ fn fingerprint_hex(cert_der: &[u8]) -> String {
 
 fn parse_fingerprint(raw: &str) -> Result<[u8; 32]> {
     let bytes = hex::decode(raw.trim())
-        .map_err(|_| CoreError::Other("局域网邀请码中的证书指纹无效".into()))?;
+        .map_err(|_| CoreError::Other("局域网共享码中的证书指纹无效".into()))?;
     bytes
         .try_into()
-        .map_err(|_| CoreError::Other("局域网邀请码中的证书指纹长度不对".into()))
+        .map_err(|_| CoreError::Other("局域网共享码中的证书指纹长度不对".into()))
 }
 
 /// 只接受邀请码里钉扎的那一张证书，不走公共 CA。
@@ -133,7 +133,7 @@ impl ServerCertVerifier for PinnedCertVerifier {
         if actual == self.expected {
             Ok(ServerCertVerified::assertion())
         } else {
-            Err(Error::General("局域网证书指纹与邀请码不一致".into()))
+            Err(Error::General("局域网证书指纹与共享码不一致".into()))
         }
     }
 

@@ -30,11 +30,9 @@ class LinkDirDocumentsProvider : DocumentsProvider() {
         row.add(DocumentsContract.Root.COLUMN_DOCUMENT_ID, ROOT_DOC)
         row.add(DocumentsContract.Root.COLUMN_TITLE, displayName())
         row.add(DocumentsContract.Root.COLUMN_SUMMARY, rootSummary())
-        row.add(
-            DocumentsContract.Root.COLUMN_FLAGS,
-            DocumentsContract.Root.FLAG_SUPPORTS_CREATE or
-                DocumentsContract.Root.FLAG_SUPPORTS_IS_CHILD,
-        )
+        val rootFlags = DocumentsContract.Root.FLAG_SUPPORTS_IS_CHILD or
+            if (isWritable()) DocumentsContract.Root.FLAG_SUPPORTS_CREATE else 0
+        row.add(DocumentsContract.Root.COLUMN_FLAGS, rootFlags)
         row.add(DocumentsContract.Root.COLUMN_MIME_TYPES, "*/*")
         row.add(DocumentsContract.Root.COLUMN_ICON, context?.applicationInfo?.icon ?: 0)
         return cursor
@@ -85,6 +83,9 @@ class LinkDirDocumentsProvider : DocumentsProvider() {
         }
         val parsed = ParcelFileDescriptor.parseMode(mode)
         val writable = mode.contains("w")
+        if (writable && !isWritable()) {
+            throw FileNotFoundException("read_only")
+        }
         return ParcelFileDescriptor.open(file, parsed, Handler(Looper.getMainLooper())) {
             if (writable && LinkDirNative.writeFrom(file.absolutePath, remote) != 0) {
                 throw java.io.IOException("write-back failed: $remote")
@@ -94,6 +95,7 @@ class LinkDirDocumentsProvider : DocumentsProvider() {
     }
 
     override fun createDocument(parentDocumentId: String, mimeType: String, displayName: String): String {
+        if (!isWritable()) throw FileNotFoundException("read_only")
         val parent = remotePath(parentDocumentId)
         val path = if (parent.isEmpty()) displayName else "$parent/$displayName"
         if (mimeType == DocumentsContract.Document.MIME_TYPE_DIR) {
@@ -116,6 +118,7 @@ class LinkDirDocumentsProvider : DocumentsProvider() {
     }
 
     override fun deleteDocument(documentId: String) {
+        if (!isWritable()) throw FileNotFoundException("read_only")
         val remote = remotePath(documentId)
         if (LinkDirNative.unlink(remote) != 0) {
             throw FileNotFoundException(remote)
@@ -125,6 +128,7 @@ class LinkDirDocumentsProvider : DocumentsProvider() {
     }
 
     override fun renameDocument(documentId: String, displayName: String): String {
+        if (!isWritable()) throw FileNotFoundException("read_only")
         val remote = remotePath(documentId)
         val parent = remote.substringBeforeLast('/', "")
         val dest = if (parent.isEmpty() || parent == remote) displayName else "$parent/$displayName"
@@ -190,6 +194,9 @@ class LinkDirDocumentsProvider : DocumentsProvider() {
     }
 
     private fun documentFlags(id: String, isDir: Boolean): Int {
+        if (!isWritable()) {
+            return 0
+        }
         if (remotePath(id).isEmpty()) {
             return DocumentsContract.Document.FLAG_DIR_SUPPORTS_CREATE
         }
@@ -203,6 +210,8 @@ class LinkDirDocumentsProvider : DocumentsProvider() {
                 DocumentsContract.Document.FLAG_SUPPORTS_RENAME
         }
     }
+
+    private fun isWritable(): Boolean = LinkDirNative.writable() != 0
 
     private fun cacheFile(cacheDir: File, folder: String, documentId: String): File {
         val safe = if (documentId.isEmpty()) "root" else documentId.replace('/', '_')

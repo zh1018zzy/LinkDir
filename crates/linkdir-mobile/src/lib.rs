@@ -187,7 +187,11 @@ pub fn status() -> ClientStatus {
         } else {
             None
         },
-        writable: share_writable(),
+        writable: state
+            .share
+            .as_ref()
+            .map(|share| share.writable)
+            .unwrap_or(true),
     }
 }
 
@@ -248,6 +252,7 @@ pub fn stat(path: &str) -> Result<DirEntry, String> {
 }
 
 pub fn mkdir(path: &str) -> Result<(), String> {
+    require_writable()?;
     let state = STATE.lock().expect("手机会话锁");
     let share = state.share.as_ref().ok_or("client_not_connected")?;
     runtime()
@@ -256,6 +261,7 @@ pub fn mkdir(path: &str) -> Result<(), String> {
 }
 
 pub fn unlink(path: &str) -> Result<(), String> {
+    require_writable()?;
     let state = STATE.lock().expect("手机会话锁");
     let share = state.share.as_ref().ok_or("client_not_connected")?;
     runtime()
@@ -267,6 +273,7 @@ pub fn unlink(path: &str) -> Result<(), String> {
 }
 
 pub fn rename(from: &str, to: &str) -> Result<(), String> {
+    require_writable()?;
     let state = STATE.lock().expect("手机会话锁");
     let share = state.share.as_ref().ok_or("client_not_connected")?;
     runtime()
@@ -323,6 +330,7 @@ pub fn upload_from(local: &str, dir: &str) -> Result<String, String> {
 }
 
 pub fn upload_begin(dir: &str, name: &str) -> Result<String, String> {
+    require_writable()?;
     let remote = join_remote(dir, name)?;
     let id = format!(
         "{}-{}",
@@ -458,6 +466,7 @@ fn read_all(remote: &str) -> Result<Vec<u8>, String> {
 }
 
 fn write_all(remote: &str, bytes: &[u8]) -> Result<(), String> {
+    require_writable()?;
     let expected = STATE
         .lock()
         .expect("手机会话锁")
@@ -714,6 +723,15 @@ pub unsafe extern "C" fn linkdir_write_from(local: *const c_char, remote: *const
 }
 
 #[no_mangle]
+pub unsafe extern "C" fn linkdir_writable() -> c_int {
+    if share_writable() {
+        1
+    } else {
+        0
+    }
+}
+
+#[no_mangle]
 pub unsafe extern "C" fn linkdir_last_error() -> *mut c_char {
     let message = STATE
         .lock()
@@ -740,6 +758,7 @@ pub fn keep_android_jni() {
         android::Java_app_linkdir_desktop_LinkDirNative_mkdir as *const (),
         android::Java_app_linkdir_desktop_LinkDirNative_unlink as *const (),
         android::Java_app_linkdir_desktop_LinkDirNative_rename as *const (),
+        android::Java_app_linkdir_desktop_LinkDirNative_writable as *const (),
     ];
     std::hint::black_box(markers);
 }
@@ -910,6 +929,18 @@ mod android {
                 crate::set_error(err);
                 1
             }
+        }
+    }
+
+    #[no_mangle]
+    pub extern "system" fn Java_app_linkdir_desktop_LinkDirNative_writable(
+        _env: JNIEnv,
+        _class: JClass,
+    ) -> jint {
+        if crate::share_writable() {
+            1
+        } else {
+            0
         }
     }
 }

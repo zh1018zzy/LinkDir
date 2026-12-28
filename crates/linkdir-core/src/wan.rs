@@ -105,7 +105,7 @@ async fn accept_loop(endpoint: Endpoint, config: Arc<ShareConfig>) {
 /// 用 ticket 连到共享端，并打开一条双向流。
 pub async fn connect_wan(ticket: &str) -> Result<SessionStream> {
     let ticket = EndpointTicket::from_str(ticket)
-        .map_err(|err| CoreError::Other(format!("跨网邀请码无效: {err}")))?;
+        .map_err(|err| CoreError::Other(format!("跨网共享码无效: {err}")))?;
     let endpoint = client_endpoint().await?;
     let conn = tokio::time::timeout(
         CONNECT_TIMEOUT,

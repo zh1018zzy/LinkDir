@@ -127,12 +127,14 @@ jobs:
           $certPath = Join-Path $env:RUNNER_TEMP "linkdir-codesign.pfx"
           [IO.File]::WriteAllBytes($certPath, [Convert]::FromBase64String($raw))
           $securePassword = ConvertTo-SecureString $env:WINDOWS_CERTIFICATE_PASSWORD -AsPlainText -Force
-          $cert = Import-PfxCertificate -FilePath $certPath -CertStoreLocation Cert:\CurrentUser\My -Password $securePassword
+          $imported = @(Import-PfxCertificate -FilePath $certPath -CertStoreLocation Cert:\CurrentUser\My -Password $securePassword)
           Remove-Item $certPath
+          $cert = $imported | Where-Object { $_.HasPrivateKey } | Select-Object -First 1
+          if (-not $cert) { $cert = $imported | Select-Object -First 1 }
           if (-not $cert -or [string]::IsNullOrWhiteSpace($cert.Thumbprint)) {
             throw "Windows signing certificate import did not return a thumbprint."
           }
-          "WINDOWS_CERTIFICATE_THUMBPRINT=$($cert.Thumbprint)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          Add-Content -Path $env:GITHUB_ENV -Value "WINDOWS_CERTIFICATE_THUMBPRINT=$($cert.Thumbprint)"
           Write-Host "Imported Windows signing certificate $($cert.Thumbprint)"
 
       - name: Build desktop bundles

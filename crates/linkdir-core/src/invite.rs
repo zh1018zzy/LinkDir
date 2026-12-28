@@ -46,9 +46,9 @@ impl Invite {
         if let Some(rest) = raw.strip_prefix("iroh:") {
             let (ticket, token) = rest
                 .rsplit_once('#')
-                .ok_or_else(|| CoreError::Other("跨网邀请码格式应为 iroh:<ticket>#token".into()))?;
+                .ok_or_else(|| CoreError::Other("跨网共享码格式应为 iroh:<ticket>#token".into()))?;
             if ticket.is_empty() || token.is_empty() {
-                return Err(CoreError::Other("跨网邀请码缺少 ticket 或 token".into()));
+                return Err(CoreError::Other("跨网共享码缺少 ticket 或 token".into()));
             }
             return Ok(Self::wan(ticket, token));
         }
@@ -59,7 +59,7 @@ impl Invite {
         let fingerprint = parts.next().unwrap_or_default();
         if parts.next().is_some() || token.is_empty() || fingerprint.is_empty() {
             return Err(CoreError::Other(
-                "局域网邀请码格式应为 host:port#token#fingerprint".into(),
+                "局域网共享码格式应为 host:port#token#fingerprint".into(),
             ));
         }
         let addr: SocketAddr = addr_part

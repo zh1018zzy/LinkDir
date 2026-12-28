@@ -9,4 +9,5 @@ object LinkDirNative {
     external fun mkdir(path: String): Int
     external fun unlink(path: String): Int
     external fun rename(from: String, to: String): Int
+    external fun writable(): Int
 }

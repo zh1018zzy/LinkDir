@@ -240,6 +240,12 @@ final class LinkDirItem: NSObject, NSFileProviderItem {
         return NSFileProviderItemVersion(contentVersion: content, metadataVersion: metadata)
     }
     var capabilities: NSFileProviderItemCapabilities {
+        if linkdir_writable() == 0 {
+            if isDirectory {
+                return [.allowsReading, .allowsContentEnumerating]
+            }
+            return [.allowsReading]
+        }
         if isDirectory {
             return [.allowsReading, .allowsContentEnumerating, .allowsAddingSubItems, .allowsRenaming, .allowsDeleting]
         }
@@ -273,6 +279,9 @@ func linkdir_unlink(_ path: UnsafePointer<CChar>) -> Int32
 
 @_silgen_name("linkdir_rename")
 func linkdir_rename(_ from: UnsafePointer<CChar>, _ to: UnsafePointer<CChar>) -> Int32
+
+@_silgen_name("linkdir_writable")
+func linkdir_writable() -> Int32
 
 @_silgen_name("linkdir_last_error")
 func linkdir_last_error() -> UnsafeMutablePointer<CChar>?
