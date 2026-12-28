@@ -40,20 +40,20 @@ copy_glob() {
 
 case "$PLATFORM" in
   windows-x86_64)
-    copy_cli "$PROFILE_DIR/linkdisk.exe" "linkdisk-windows-x86_64.exe"
+    copy_cli "$PROFILE_DIR/linkdir.exe" "linkdir-windows-x86_64.exe"
     copy_glob "$PROFILE_DIR/bundle/nsis/*.exe"
     ;;
   linux-x86_64)
-    copy_cli "$PROFILE_DIR/linkdisk" "linkdisk-linux-x86_64"
+    copy_cli "$PROFILE_DIR/linkdir" "linkdir-linux-x86_64"
     copy_glob "$PROFILE_DIR/bundle/deb/*.deb"
     copy_glob "$PROFILE_DIR/bundle/appimage/*.AppImage"
     ;;
   macos-aarch64)
-    copy_cli "$PROFILE_DIR/linkdisk" "linkdisk-macos-aarch64"
+    copy_cli "$PROFILE_DIR/linkdir" "linkdir-macos-aarch64"
     copy_glob "$PROFILE_DIR/bundle/dmg/*.dmg"
     ;;
   macos-x86_64)
-    copy_cli "$PROFILE_DIR/linkdisk" "linkdisk-macos-x86_64"
+    copy_cli "$PROFILE_DIR/linkdir" "linkdir-macos-x86_64"
     copy_glob "$PROFILE_DIR/bundle/dmg/*.dmg"
     ;;
   *)

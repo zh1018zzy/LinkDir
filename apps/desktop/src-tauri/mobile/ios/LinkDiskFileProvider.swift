@@ -20,7 +20,7 @@ final class LinkDiskFileProvider: NSObject, NSFileProviderReplicatedExtension {
     func invalidate() {}
 
     private func displayName() -> String {
-        Locale.preferredLanguages.first?.hasPrefix("zh") == true ? "连盘" : "LinkDisk"
+        Locale.preferredLanguages.first?.hasPrefix("zh") == true ? "莲匣" : "LinkDir"
     }
 
     func item(for identifier: NSFileProviderItemIdentifier, request: NSFileProviderRequest, completionHandler: @escaping (NSFileProviderItem?, Error?) -> Void) -> Progress {

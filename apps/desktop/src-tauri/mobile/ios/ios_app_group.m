@@ -27,7 +27,7 @@ void linkdisk_ios_register_file_provider(void) {
     @autoreleasepool {
         if (@available(iOS 16.0, *)) {
             NSString *language = NSLocale.preferredLanguages.firstObject ?: @"";
-            NSString *title = [language hasPrefix:@"zh"] ? @"连盘" : @"LinkDisk";
+            NSString *title = [language hasPrefix:@"zh"] ? @"莲匣" : @"LinkDir";
             NSFileProviderDomain *domain =
                 [[NSFileProviderDomain alloc] initWithIdentifier:@"linkdisk" displayName:title];
             [NSFileProviderManager addDomain:domain completionHandler:^(NSError *error) {

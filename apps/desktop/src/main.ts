@@ -65,7 +65,8 @@ type MessageState =
 
 type DesktopView = "share" | "mount";
 
-const viewKey = "linkdisk.view";
+const viewKey = "linkdir.view";
+const legacyViewKey = "linkdisk.view";
 
 const state = {
   folder: "",
@@ -82,7 +83,8 @@ const state = {
 };
 
 function readSavedView(): DesktopView {
-  return localStorage.getItem(viewKey) === "mount" ? "mount" : "share";
+  const saved = localStorage.getItem(viewKey) ?? localStorage.getItem(legacyViewKey);
+  return saved === "mount" ? "mount" : "share";
 }
 
 function setView(view: DesktopView) {
@@ -970,7 +972,7 @@ async function syncOpenedFiles(forceMessage: boolean) {
 }
 
 function checkOpenedFilesOnReturn() {
-  // 回到连盘时先检查一次，再稍等编辑器把文件写完。
+  // 回到莲匣时先检查一次，再稍等编辑器把文件写完。
   const run = () => {
     void syncOpenedFiles(false).then(async () => {
       if (state.openedRemote) render(await currentStatus());

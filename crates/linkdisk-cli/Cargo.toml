@@ -5,10 +5,10 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
-description = "LinkDisk 命令行"
+description = "LinkDir 命令行"
 
 [[bin]]
-name = "linkdisk"
+name = "linkdir"
 path = "src/main.rs"
 
 [target.'cfg(windows)'.build-dependencies]

@@ -136,7 +136,7 @@ pub fn mount_windows(
         .case_preserved_names(true)
         .unicode_on_disk(true)
         .persistent_acls(false)
-        .filesystem_name("LinkDisk");
+        .filesystem_name("LinkDir");
 
     let context = MountFs {
         share,

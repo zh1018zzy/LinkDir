@@ -1,8 +1,8 @@
-# LinkDisk
+# LinkDir
 
 Share a folder you can mount anywhere.
 
-中文名连盘。把一台设备上的文件夹共享出去，另一台电脑或手机打开它。文件留在共享端，打开时再读取，不会先整份复制过去。
+中文名莲匣。把一台设备上的文件夹共享出去，另一台电脑或手机打开它。文件留在共享端，打开时再读取，不会先整份复制过去。
 
 日常安装、互访和排错见使用手册：
 
@@ -54,7 +54,7 @@ cargo test --workspace
 
 `cargo test --workspace` 也必须在项目根目录执行。跨网测试会访问公共中继。
 
-可执行文件在 `target/release/linkdisk`。
+可执行文件在 `target/release/linkdir`。
 
 开发桌面界面：
 
@@ -90,11 +90,11 @@ cargo run -p linkdisk-cli -- ls "邀请码"
 cargo run -p linkdisk-cli -- mount "邀请码" M:
 ```
 
-Linux / macOS 把最后一条换成挂载目录，例如 `~/mnt/linkdisk`。本机自测可用 `127.0.0.1` 邀请码；发给其他设备时不要用这个地址。
+Linux / macOS 把最后一条换成挂载目录，例如 `~/mnt/linkdir`。本机自测可用 `127.0.0.1` 邀请码；发给其他设备时不要用这个地址。
 
 ## 许可证
 
-LinkDisk 自身使用 Apache-2.0，见 [LICENSE](LICENSE)。
+LinkDir 自身使用 Apache-2.0，见 [LICENSE](LICENSE)。
 
 Windows 挂载使用 WinFsp 与 `winfsp` Rust 绑定：
 

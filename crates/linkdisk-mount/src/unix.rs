@@ -64,7 +64,7 @@ pub fn mount_unix(share: Arc<RemoteShare>, mountpoint: &str) -> Result<UnixMount
     let fs = RemoteFs::new(share);
     let mut config = Config::default();
     config.mount_options = vec![
-        MountOption::FSName("linkdisk".into()),
+        MountOption::FSName("linkdir".into()),
         MountOption::RW,
         MountOption::NoAtime,
     ];

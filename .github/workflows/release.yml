@@ -197,7 +197,7 @@ jobs:
           if [[ ! "$VERSION" =~ ^[0-9] ]]; then
             VERSION="$(python3 -c "import pathlib,re; text=pathlib.Path('Cargo.toml').read_text(); print(re.search(r'(?m)^version = \"([^\"]+)\"', text).group(1))")"
           fi
-          cp "$APK" "dist-artifacts/LinkDisk_${VERSION}_android.apk"
+          cp "$APK" "dist-artifacts/LinkDir_${VERSION}_android.apk"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -299,7 +299,7 @@ jobs:
           else
             gh release create "${GITHUB_REF_NAME}" \
               --repo "${GITHUB_REPOSITORY}" \
-              --title "LinkDisk ${GITHUB_REF_NAME}" \
+              --title "LinkDir ${GITHUB_REF_NAME}" \
               --notes-file release-notes.md \
               dist-artifacts/*
           fi

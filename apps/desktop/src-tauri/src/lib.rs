@@ -1,4 +1,4 @@
-//! LinkDisk 桌面端：共享、挂载、托盘常驻。
+//! LinkDir 桌面端：共享、挂载、托盘常驻。
 
 mod i18n;
 #[cfg(target_os = "android")]
@@ -560,7 +560,7 @@ fn default_mountpoint() -> String {
     #[cfg(not(windows))]
     {
         let home = std::env::var("HOME").unwrap_or_else(|_| ".".into());
-        format!("{home}/LinkDisk")
+        format!("{home}/LinkDir")
     }
 }
 
@@ -896,7 +896,7 @@ pub fn run() {
             let _ = (window, event);
         })
         .build(tauri::generate_context!())
-        .expect("启动 LinkDisk 失败")
+        .expect("启动 LinkDir 失败")
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
                 if let Some(state) = app.try_state::<AppState>() {

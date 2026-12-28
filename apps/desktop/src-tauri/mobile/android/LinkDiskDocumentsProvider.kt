@@ -251,7 +251,7 @@ class LinkDiskDocumentsProvider : DocumentsProvider() {
     private fun displayName(): String {
         val language = context?.resources?.configuration?.locales?.get(0)?.language
             ?: java.util.Locale.getDefault().language
-        return if (language.startsWith("zh")) "连盘" else "LinkDisk"
+        return if (language.startsWith("zh")) "莲匣" else "LinkDir"
     }
 
     private fun rootSummary(): String {

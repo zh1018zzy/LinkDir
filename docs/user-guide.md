@@ -1,6 +1,6 @@
-# 连盘 使用手册
+# 莲匣 使用手册
 
-连盘（英文名 LinkDisk）把一台设备上的文件夹共享出去，另一台电脑把它挂成盘符或本地文件夹，手机则在应用里打开。文件始终留在共享端，打开时按需读取，不会先整份同步过来。
+莲匣（英文名 LinkDir）把一台设备上的文件夹共享出去，另一台电脑把它挂成盘符或本地文件夹，手机则在应用里打开。文件始终留在共享端，打开时按需读取，不会先整份同步过来。
 
 这份手册面向日常使用。从源码编译见 [README](../README.md)。
 
@@ -16,11 +16,11 @@
 
 - 不是网盘，没有网页分享链接，也不会在云端保存一份副本
 - 不是同步工具，不会在多台电脑上各留一份完整文件
-- 共享端必须保持开机，并且连盘正在共享；关掉共享后，另一边就访问不到
+- 共享端必须保持开机，并且莲匣正在共享；关掉共享后，另一边就访问不到
 
 ## 使用前准备
 
-两台设备都要安装连盘。只共享、不挂载时，可以不装挂载驱动；要把远程文件夹挂到本机，才需要对应驱动。
+两台设备都要安装莲匣。只共享、不挂载时，可以不装挂载驱动；要把远程文件夹挂到本机，才需要对应驱动。
 
 | 系统 | 共享文件夹 | 挂到本机 | 额外要求 |
 | --- | --- | --- | --- |
@@ -32,7 +32,7 @@
 其他注意：
 
 - 两边使用同一版本。版本不同时，旧邀请码可能连不上
-- 同一网络互访时，共享端防火墙要允许连盘。Windows 安装包会放行所需端口
+- 同一网络互访时，共享端防火墙要允许莲匣。Windows 安装包会放行所需端口
 - 不在同一网络时，两端都要能上网。有些公司网络会拦住这类连接，这时可能变慢或连不上
 
 当前安装包还没有 Windows / macOS 代码签名。Windows 可能出现 SmartScreen 提示，macOS 需要在“隐私与安全性”里允许打开。
@@ -43,14 +43,14 @@
 
 | 系统 | 桌面安装包 | 命令行程序 |
 | --- | --- | --- |
-| Windows | `LinkDisk_<版本>_x64-setup.exe` | `linkdisk-windows-x86_64.exe` |
-| Linux | `LinkDisk_<版本>_amd64.deb` 或 `LinkDisk_<版本>_amd64.AppImage` | `linkdisk-linux-x86_64` |
-| macOS Apple Silicon | `LinkDisk_<版本>_aarch64.dmg` | `linkdisk-macos-aarch64` |
-| macOS Intel | `LinkDisk_<版本>_x64.dmg` | `linkdisk-macos-x86_64` |
+| Windows | `LinkDir_<版本>_x64-setup.exe` | `linkdir-windows-x86_64.exe` |
+| Linux | `LinkDir_<版本>_amd64.deb` 或 `LinkDir_<版本>_amd64.AppImage` | `linkdir-linux-x86_64` |
+| macOS Apple Silicon | `LinkDir_<版本>_aarch64.dmg` | `linkdir-macos-aarch64` |
+| macOS Intel | `LinkDir_<版本>_x64.dmg` | `linkdir-macos-x86_64` |
 
-`<版本>` 是发布号，例如 `0.1.2`。同一发布页上还有 Android 的 `LinkDisk_<版本>_android.apk`，以及未签名的 iOS 包 `LinkDisk.ipa`。普通 iPhone 安装 iOS 包需要 Apple 开发者签名。
+`<版本>` 是发布号，例如 `0.1.2`。同一发布页上还有 Android 的 `LinkDir_<版本>_android.apk`，以及未签名的 iOS 包 `LinkDir.ipa`。普通 iPhone 安装 iOS 包需要 Apple 开发者签名。
 
-- Windows：运行桌面安装包。若本机还没有 WinFsp，安装过程会尝试静默安装。命令行程序下载后可以直接运行，也可以改名为 `linkdisk.exe` 再放到 PATH 里
+- Windows：运行桌面安装包。若本机还没有 WinFsp，安装过程会尝试静默安装。命令行程序下载后可以直接运行，也可以改名为 `linkdir.exe` 再放到 PATH 里
 - Linux：可安装 `.deb`，或给 AppImage / 命令行程序执行权限后直接运行。挂载前先安装 FUSE，例如 Debian / Ubuntu：
 
 ```bash
@@ -59,9 +59,9 @@ sudo apt-get install fuse3
 
 - macOS：打开 `.dmg`，把应用放到“应用程序”。挂载前先安装 macFUSE，并按系统提示允许系统扩展。命令行程序需要先执行 `chmod +x`
 
-- Android：下载 `LinkDisk_<版本>_android.apk`，允许安装未知来源应用后打开。如果以前装过测试版，先卸载再安装
+- Android：下载 `LinkDir_<版本>_android.apk`，允许安装未知来源应用后打开。如果以前装过测试版，先卸载再安装
 
-手册后面的命令写成 `linkdisk`。Windows 上如果没有改名，把命令里的 `linkdisk` 换成 `linkdisk-windows-x86_64.exe`。
+手册后面的命令写成 `linkdir`。Windows 上如果没有改名，把命令里的 `linkdir` 换成 `linkdir-windows-x86_64.exe`。
 
 ## 桌面端：两台电脑互访
 
@@ -69,7 +69,7 @@ sudo apt-get install fuse3
 
 ### 在共享端
 
-1. 打开连盘，点顶部的“共享”
+1. 打开莲匣，点顶部的“共享”
 2. 选择要共享的文件夹
 3. 点击“开始共享”
 4. 复制“发给对方”里的邀请码，发给另一台设备
@@ -82,7 +82,7 @@ sudo apt-get install fuse3
 
 ### 在访问端
 
-1. 打开连盘，点顶部的“连接”
+1. 打开莲匣，点顶部的“连接”
 2. 粘贴邀请码
 3. 选择挂载位置：
    - Windows：选一个空闲盘符
@@ -101,24 +101,24 @@ Android 可以共享本机文件夹，也可以打开别人共享的文件夹。
 
 ### Android 共享
 
-1. 打开连盘，点顶部的“共享”
+1. 打开莲匣，点顶部的“共享”
 2. 按提示允许访问所有文件
 3. 选择要共享的文件夹，点“开始共享”
 4. 复制邀请码发给对方
 
-共享期间通知栏会显示“连盘正在共享”。不要强制停止连盘，否则对方会断开。用完后点“停止共享”。
+共享期间通知栏会显示“莲匣正在共享”。不要强制停止莲匣，否则对方会断开。用完后点“停止共享”。
 
 请共享内部存储里的普通文件夹，不要共享整个手机存储。
 
 ### 打开别人的共享
 
 1. 对方先开始共享，复制邀请码
-2. 打开手机上的连盘。Android 点顶部的“连接”，iPhone 直接进入打开页
+2. 打开手机上的莲匣。Android 点顶部的“连接”，iPhone 直接进入打开页
 3. 粘贴邀请码，点“连接”
 4. 点文件夹进入，点文件打开
-5. 也可以在系统的“文件”里找到连盘
+5. 也可以在系统的“文件”里找到莲匣
 
-共享端需要保持开机，并且连盘仍在共享。用完后在手机上点“断开”。
+共享端需要保持开机，并且莲匣仍在共享。用完后在手机上点“断开”。
 
 ## 命令行：两台电脑互访
 
@@ -127,7 +127,7 @@ Android 可以共享本机文件夹，也可以打开别人共享的文件夹。
 共享端：
 
 ```bash
-linkdisk share ./demo-share
+linkdir share ./demo-share
 ```
 
 终端会打印邀请码。保持这个窗口开着，或让进程继续运行。有设备连上或离开时会刷新列表。输入 `sessions` 再看一遍，输入 `kick <编号>` 断开其中一台。按 `Ctrl+C` 停止共享。
@@ -135,18 +135,18 @@ linkdisk share ./demo-share
 访问端先确认能连上：
 
 ```bash
-linkdisk ls "邀请码"
+linkdir ls "邀请码"
 ```
 
 再挂载：
 
 ```bash
 # Windows
-linkdisk mount "邀请码" M:
+linkdir mount "邀请码" M:
 
 # Linux / macOS
-mkdir -p ~/mnt/linkdisk
-linkdisk mount "邀请码" ~/mnt/linkdisk
+mkdir -p ~/mnt/linkdir
+linkdir mount "邀请码" ~/mnt/linkdir
 ```
 
 挂载成功后，就可以像普通文件夹一样打开、复制、编辑。按 `Ctrl+C` 卸载。
@@ -164,8 +164,8 @@ export LINKDISK_INVITE="邀请码"
 之后可以直接：
 
 ```bash
-linkdisk ls
-linkdisk mount
+linkdir ls
+linkdir mount
 ```
 
 ## 怎么选邀请码
@@ -178,7 +178,7 @@ linkdisk mount
 iroh:……
 ```
 
-两台设备不在同一网络时用这个。连盘会先尝试直接连接，连不上再经中继转发。中继看不到文件内容。
+两台设备不在同一网络时用这个。莲匣会先尝试直接连接，连不上再经中继转发。中继看不到文件内容。
 
 **局域网邀请码**，类似：
 
@@ -218,14 +218,14 @@ iroh:……
 只想列目录、下载或上传，不必挂载，也不必安装 WinFsp / FUSE。
 
 ```bash
-linkdisk ls "邀请码"
-linkdisk ls "邀请码" docs
-linkdisk stat "邀请码" docs/notes.txt
-linkdisk cat "邀请码" docs/notes.txt
-linkdisk get "邀请码" docs/notes.txt ./notes.txt
-linkdisk put "邀请码" ./notes.txt docs/notes.txt
-linkdisk mkdir "邀请码" docs/archive
-linkdisk mv "邀请码" docs/notes.txt docs/archive/notes.txt
+linkdir ls "邀请码"
+linkdir ls "邀请码" docs
+linkdir stat "邀请码" docs/notes.txt
+linkdir cat "邀请码" docs/notes.txt
+linkdir get "邀请码" docs/notes.txt ./notes.txt
+linkdir put "邀请码" ./notes.txt docs/notes.txt
+linkdir mkdir "邀请码" docs/archive
+linkdir mv "邀请码" docs/notes.txt docs/archive/notes.txt
 ```
 
 远程路径一律相对共享根目录，不要写成 `C:\...` 或 `/home/...`。
@@ -239,9 +239,9 @@ linkdisk mv "邀请码" docs/notes.txt docs/archive/notes.txt
 命令行可以查看、还原和清空：
 
 ```bash
-linkdisk trash "邀请码"
-linkdisk restore "邀请码" 回收站编号
-linkdisk empty-trash "邀请码"
+linkdir trash "邀请码"
+linkdir restore "邀请码" 回收站编号
+linkdir empty-trash "邀请码"
 ```
 
 `trash` 会列出编号、原路径和名称。还原时如果原来的路径已经有同名文件，会拒绝覆盖。清空回收站后不能再还原。
@@ -254,7 +254,7 @@ linkdisk empty-trash "邀请码"
 
 1. 准备一个测试文件夹，放一个文本文件
 2. 启动共享，复制 `127.0.0.1` 开头的局域网邀请码
-3. 另开一个终端执行 `linkdisk ls "邀请码"`，或在同一个桌面窗口里粘贴邀请码并挂载
+3. 另开一个终端执行 `linkdir ls "邀请码"`，或在同一个桌面窗口里粘贴邀请码并挂载
 
 本机测试可以用 `127.0.0.1`。发给另一台设备时，不要发这个地址。
 
@@ -293,7 +293,7 @@ linkdisk empty-trash "邀请码"
 
 不在同一网络时，连接可能经过中继。中继看不到文件内容，但可能知道发生过一次连接。
 
-硬盘上的文件仍是原来的样子。连盘加密的是传输过程，不会给共享文件夹再加一层密码。
+硬盘上的文件仍是原来的样子。莲匣加密的是传输过程，不会给共享文件夹再加一层密码。
 
 不要把邀请码发到公开地方。用完后停止共享。只共享你愿意让对方看到和修改的文件夹，不要直接共享整个磁盘、用户主目录或系统目录。
 
@@ -304,7 +304,7 @@ linkdisk empty-trash "邀请码"
 - 同一文件同一时刻只适合一台设备修改。另一台再改时会提示文件正在被占用；等对方关闭文件后再保存
 - 共享端本机如果改了正在被远程写入的文件，远程后续保存会失败，避免盖掉本机刚改的内容
 - 用命令行或手机写回时，如果原文件已经被别人改过，本地内容会另存为 `文件名 (conflict).扩展名`
-- 共享端休眠、断网或退出连盘后，另一边就打不开
+- 共享端休眠、断网或退出莲匣后，另一边就打不开
 - 不在同一网络时需要能上网。公司网络如果限制这类连接，可能变慢或连不上
 - 桌面端还不能管理回收站
 
@@ -312,17 +312,17 @@ linkdisk empty-trash "邀请码"
 
 **另一台电脑连不上**
 
-- 确认共享端连盘仍在共享，没有休眠
+- 确认共享端莲匣仍在共享，没有休眠
 - 确认复制的是完整邀请码
 - 同一局域网时，换用对方能访问的局域网地址，并检查防火墙
 - 不在同一网络时，确认两端都能上网。如果公司网络拦住连接，先改用同一网络的邀请码，或换一个网络再试
-- 两边连盘版本要一致
+- 两边莲匣版本要一致
 
 **Windows 提示无法挂载盘符**
 
 - 确认已安装 WinFsp
 - 换一个空闲盘符
-- 如果资源管理器卡住，先结束连盘，再重新打开后卸载
+- 如果资源管理器卡住，先结束莲匣，再重新打开后卸载
 
 **Linux / macOS 提示无法挂载**
 
@@ -366,20 +366,20 @@ export LINKDISK_LANG=zh-CN
 
 | 命令 | 说明 |
 | --- | --- |
-| `linkdisk share <目录>` | 共享文件夹，并打印邀请码 |
-| `linkdisk share <目录> --port 17420` | 指定局域网端口 |
-| `linkdisk mount <邀请码> [位置]` | Windows 挂到盘符，Linux / macOS 挂到目录 |
-| `linkdisk ls <邀请码> [路径]` | 列目录 |
-| `linkdisk stat <邀请码> <路径>` | 查看文件信息 |
-| `linkdisk cat <邀请码> <路径>` | 输出文件内容 |
-| `linkdisk get <邀请码> <远程路径> [本地路径]` | 下载文件 |
-| `linkdisk put <邀请码> <本地路径> [远程路径]` | 上传并覆盖远程文件 |
-| `linkdisk mkdir <邀请码> <路径>` | 创建目录 |
-| `linkdisk mv <邀请码> <源> <目标>` | 重命名或移动 |
-| `linkdisk rm <邀请码> <路径>` | 删除到共享端回收站 |
-| `linkdisk trash <邀请码>` | 列出回收站 |
-| `linkdisk restore <邀请码> <编号>` | 还原回收站中的一项 |
-| `linkdisk empty-trash <邀请码>` | 清空回收站 |
-| `linkdisk --help` | 查看帮助 |
+| `linkdir share <目录>` | 共享文件夹，并打印邀请码 |
+| `linkdir share <目录> --port 17420` | 指定局域网端口 |
+| `linkdir mount <邀请码> [位置]` | Windows 挂到盘符，Linux / macOS 挂到目录 |
+| `linkdir ls <邀请码> [路径]` | 列目录 |
+| `linkdir stat <邀请码> <路径>` | 查看文件信息 |
+| `linkdir cat <邀请码> <路径>` | 输出文件内容 |
+| `linkdir get <邀请码> <远程路径> [本地路径]` | 下载文件 |
+| `linkdir put <邀请码> <本地路径> [远程路径]` | 上传并覆盖远程文件 |
+| `linkdir mkdir <邀请码> <路径>` | 创建目录 |
+| `linkdir mv <邀请码> <源> <目标>` | 重命名或移动 |
+| `linkdir rm <邀请码> <路径>` | 删除到共享端回收站 |
+| `linkdir trash <邀请码>` | 列出回收站 |
+| `linkdir restore <邀请码> <编号>` | 还原回收站中的一项 |
+| `linkdir empty-trash <邀请码>` | 清空回收站 |
+| `linkdir --help` | 查看帮助 |
 
 邀请码参数都可以省略，改为读取环境变量 `LINKDISK_INVITE`。

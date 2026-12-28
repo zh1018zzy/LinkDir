@@ -1,4 +1,4 @@
-//! 命令行语言：LINKDISK_LANG、系统 locale，中文环境用 zh-CN，其余用英文。
+//! 命令行语言：LINKDIR_LANG、系统 locale，中文环境用 zh-CN，其余用英文。
 
 use std::collections::HashMap;
 use std::sync::OnceLock;
@@ -23,11 +23,13 @@ pub fn translate_backend(raw: &str) -> String {
     translate_code(raw.trim())
 }
 
+fn env_locale(key: &str) -> Option<String> {
+    std::env::var(key).ok().and_then(|value| normalize_locale(&value))
+}
+
 fn detect_locale() -> String {
-    if let Ok(value) = std::env::var("LINKDISK_LANG") {
-        if let Some(locale) = normalize_locale(&value) {
-            return locale;
-        }
+    if let Some(locale) = env_locale("LINKDIR_LANG").or_else(|| env_locale("LINKDISK_LANG")) {
+        return locale;
     }
     for key in ["LC_ALL", "LC_MESSAGES", "LANG"] {
         if let Ok(value) = std::env::var(key) {

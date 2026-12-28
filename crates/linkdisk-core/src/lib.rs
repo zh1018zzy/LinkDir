@@ -1,4 +1,4 @@
-//! LinkDisk 核心：共享服务、客户端和路径隔离。
+//! LinkDir 核心：共享服务、客户端和路径隔离。
 
 pub mod client;
 pub mod error;

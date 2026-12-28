@@ -6,11 +6,13 @@ use std::sync::OnceLock;
 static ZH_CN: OnceLock<HashMap<String, String>> = OnceLock::new();
 static EN: OnceLock<HashMap<String, String>> = OnceLock::new();
 
+fn env_locale(key: &str) -> Option<String> {
+    std::env::var(key).ok().and_then(|value| normalize_locale(&value))
+}
+
 pub fn detect_locale() -> String {
-    if let Ok(value) = std::env::var("LINKDISK_LANG") {
-        if let Some(locale) = normalize_locale(&value) {
-            return locale;
-        }
+    if let Some(locale) = env_locale("LINKDIR_LANG").or_else(|| env_locale("LINKDISK_LANG")) {
+        return locale;
     }
     for key in ["LC_ALL", "LC_MESSAGES", "LANG"] {
         if let Ok(value) = std::env::var(key) {

@@ -1,8 +1,8 @@
 [package]
 name = "linkdisk-desktop"
 version = "0.1.2"
-description = "LinkDisk 桌面客户端"
-authors = ["LinkDisk"]
+description = "LinkDir 桌面客户端"
+authors = ["LinkDir"]
 edition = "2021"
 license = "Apache-2.0"
 

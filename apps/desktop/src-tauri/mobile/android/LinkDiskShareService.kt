@@ -63,14 +63,14 @@ class LinkDiskShareService : Service() {
     }
 
     private fun noticeTitle(): String {
-        return if (Locale.getDefault().language.startsWith("zh")) "连盘正在共享" else "LinkDisk is sharing"
+        return if (Locale.getDefault().language.startsWith("zh")) "莲匣正在共享" else "LinkDir is sharing"
     }
 
     private fun noticeText(): String {
         return if (Locale.getDefault().language.startsWith("zh")) {
-            "其他设备可以访问这个文件夹。点这里回到连盘。"
+            "其他设备可以访问这个文件夹。点这里回到莲匣。"
         } else {
-            "Other devices can open this folder. Tap to return to LinkDisk."
+            "Other devices can open this folder. Tap to return to LinkDir."
         }
     }
 

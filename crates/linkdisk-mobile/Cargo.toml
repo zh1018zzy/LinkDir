@@ -5,7 +5,7 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
-description = "LinkDisk 手机访问端会话"
+description = "LinkDir 手机访问端会话"
 
 [lib]
 crate-type = ["rlib", "staticlib"]

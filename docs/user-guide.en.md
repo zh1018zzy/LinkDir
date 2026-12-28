@@ -1,12 +1,12 @@
-# LinkDisk User Guide
+# LinkDir User Guide
 
-LinkDisk shares a folder from one device. Another computer can mount it as a drive letter or a local folder, and a phone can open it in the app. Files stay on the sharing device and are read on demand. They are not copied over first.
+LinkDir shares a folder from one device. Another computer can mount it as a drive letter or a local folder, and a phone can open it in the app. Files stay on the sharing device and are read on demand. They are not copied over first.
 
 This guide is for everyday use. To build from source, see [README](../README.md).
 
 ## What it is for
 
-Use LinkDisk when you want to:
+Use LinkDir when you want to:
 
 - Open a folder that lives on another computer at home or in the office
 - Move between Windows and Linux / macOS without copying everything first
@@ -20,7 +20,7 @@ It currently does not:
 
 ## Before you start
 
-Install LinkDisk on both devices. Sharing alone does not need a mount driver. Mounting a remote folder does.
+Install LinkDir on both devices. Sharing alone does not need a mount driver. Mounting a remote folder does.
 
 | System | Share a folder | Mount on this computer | Extra requirement |
 | --- | --- | --- | --- |
@@ -32,7 +32,7 @@ Install LinkDisk on both devices. Sharing alone does not need a mount driver. Mo
 Also note:
 
 - Use the same version on both sides. An older invite may not connect to a newer release
-- On the same network, allow LinkDisk through the firewall on the sharing computer. The Windows installer opens the ports it needs
+- On the same network, allow LinkDir through the firewall on the sharing computer. The Windows installer opens the ports it needs
 - On different networks, both sides need internet access. Some office networks block this kind of connection, so it may be slow or fail
 
 Current packages are not code-signed for Windows or macOS. Windows may show a SmartScreen prompt. On macOS, allow the app in Privacy & Security.
@@ -43,14 +43,14 @@ Download the files for your system from [GitHub Releases](https://github.com/zh1
 
 | System | Desktop package | CLI binary |
 | --- | --- | --- |
-| Windows | `LinkDisk_<version>_x64-setup.exe` | `linkdisk-windows-x86_64.exe` |
-| Linux | `LinkDisk_<version>_amd64.deb` or `LinkDisk_<version>_amd64.AppImage` | `linkdisk-linux-x86_64` |
-| macOS Apple Silicon | `LinkDisk_<version>_aarch64.dmg` | `linkdisk-macos-aarch64` |
-| macOS Intel | `LinkDisk_<version>_x64.dmg` | `linkdisk-macos-x86_64` |
+| Windows | `LinkDir_<version>_x64-setup.exe` | `linkdir-windows-x86_64.exe` |
+| Linux | `LinkDir_<version>_amd64.deb` or `LinkDir_<version>_amd64.AppImage` | `linkdir-linux-x86_64` |
+| macOS Apple Silicon | `LinkDir_<version>_aarch64.dmg` | `linkdir-macos-aarch64` |
+| macOS Intel | `LinkDir_<version>_x64.dmg` | `linkdir-macos-x86_64` |
 
-`<version>` is the release number, such as `0.1.2`. The same release page also has the Android `LinkDisk_<version>_android.apk` and the unsigned iOS `LinkDisk.ipa`. Installing the iOS package on a normal iPhone needs Apple developer signing.
+`<version>` is the release number, such as `0.1.2`. The same release page also has the Android `LinkDir_<version>_android.apk` and the unsigned iOS `LinkDir.ipa`. Installing the iOS package on a normal iPhone needs Apple developer signing.
 
-- Windows: run the desktop installer. If WinFsp is missing, setup tries to install it silently. You can run the CLI binary as downloaded, or rename it to `linkdisk.exe` and put it on PATH
+- Windows: run the desktop installer. If WinFsp is missing, setup tries to install it silently. You can run the CLI binary as downloaded, or rename it to `linkdir.exe` and put it on PATH
 - Linux: install the `.deb`, or mark the AppImage / CLI binary executable. Install FUSE before mounting, for example on Debian / Ubuntu:
 
 ```bash
@@ -59,9 +59,9 @@ sudo apt-get install fuse3
 
 - macOS: open the `.dmg` and move the app to Applications. Install macFUSE before mounting and allow the system extension if prompted. Make the CLI binary executable with `chmod +x`
 
-- Android: download `LinkDisk_<version>_android.apk`, allow installs from unknown sources, then open it. If a test build is already installed, uninstall it first
+- Android: download `LinkDir_<version>_android.apk`, allow installs from unknown sources, then open it. If a test build is already installed, uninstall it first
 
-Later commands in this guide use `linkdisk`. On Windows, if you did not rename the file, replace `linkdisk` with `linkdisk-windows-x86_64.exe`.
+Later commands in this guide use `linkdir`. On Windows, if you did not rename the file, replace `linkdir` with `linkdir-windows-x86_64.exe`.
 
 ## Desktop app: two computers
 
@@ -69,7 +69,7 @@ This is the usual path.
 
 ### On the sharing computer
 
-1. Open LinkDisk and click **Share**
+1. Open LinkDir and click **Share**
 2. Choose the folder to share
 3. Click **Start sharing**
 4. Copy the invite under **Send this** and send it to the other device
@@ -82,7 +82,7 @@ Closing the window does not stop sharing. The app stays in the tray. Stop sharin
 
 ### On the other computer
 
-1. Open LinkDisk and click **Connect**
+1. Open LinkDir and click **Connect**
 2. Paste the invite
 3. Choose a mount location:
    - Windows: pick a free drive letter
@@ -101,24 +101,24 @@ Android can share a folder on the phone and open a folder shared by someone else
 
 ### Share from Android
 
-1. Open LinkDisk and tap **Share**
+1. Open LinkDir and tap **Share**
 2. Allow all-files access when asked
 3. Choose the folder and tap **Start sharing**
 4. Copy the invite and send it
 
-While sharing, the notification shade shows that LinkDisk is sharing. Do not force-stop the app, or the other side will disconnect. Tap **Stop sharing** when you are done.
+While sharing, the notification shade shows that LinkDir is sharing. Do not force-stop the app, or the other side will disconnect. Tap **Stop sharing** when you are done.
 
 Share an ordinary folder on internal storage. Do not share the whole phone storage.
 
 ### Open a shared folder
 
 1. The other side starts sharing and copies the invite
-2. Open LinkDisk on the phone. On Android, tap **Connect**. On iPhone, the open page is already shown
+2. Open LinkDir on the phone. On Android, tap **Connect**. On iPhone, the open page is already shown
 3. Paste the invite and tap **Connect**
 4. Open folders and files from the list
-5. You can also find LinkDisk in the system Files app
+5. You can also find LinkDir in the system Files app
 
-Keep the sharing device awake and keep LinkDisk sharing. Tap **Disconnect** on the phone when you are done.
+Keep the sharing device awake and keep LinkDir sharing. Tap **Disconnect** on the phone when you are done.
 
 ## Command line: two computers
 
@@ -127,7 +127,7 @@ Download the CLI binary for your system first, as described in Install.
 On the sharing computer:
 
 ```bash
-linkdisk share ./demo-share
+linkdir share ./demo-share
 ```
 
 Leave that process running. The terminal refreshes the device list when someone connects or leaves. Type `sessions` to print it again, or `kick <id>` to disconnect one device. Press `Ctrl+C` to stop sharing.
@@ -135,18 +135,18 @@ Leave that process running. The terminal refreshes the device list when someone 
 On the other computer, check the connection first:
 
 ```bash
-linkdisk ls "INVITE"
+linkdir ls "INVITE"
 ```
 
 Then mount:
 
 ```bash
 # Windows
-linkdisk mount "INVITE" M:
+linkdir mount "INVITE" M:
 
 # Linux / macOS
-mkdir -p ~/mnt/linkdisk
-linkdisk mount "INVITE" ~/mnt/linkdisk
+mkdir -p ~/mnt/linkdir
+linkdir mount "INVITE" ~/mnt/linkdir
 ```
 
 Press `Ctrl+C` to unmount.
@@ -164,8 +164,8 @@ export LINKDISK_INVITE="INVITE"
 Then run:
 
 ```bash
-linkdisk ls
-linkdisk mount
+linkdir ls
+linkdir mount
 ```
 
 ## Which invite code to use
@@ -178,7 +178,7 @@ A share usually prints two kinds of invite.
 iroh:...
 ```
 
-Use this when the devices are not on the same network. LinkDisk tries a direct connection first, then a relay. The relay cannot read the files.
+Use this when the devices are not on the same network. LinkDir tries a direct connection first, then a relay. The relay cannot read the files.
 
 **LAN invite**:
 
@@ -218,14 +218,14 @@ Ordinary documents, photos, and archives are usually fine. Problems show up when
 Listing, downloading, and uploading do not require a mount, WinFsp, or FUSE.
 
 ```bash
-linkdisk ls "INVITE"
-linkdisk ls "INVITE" docs
-linkdisk stat "INVITE" docs/notes.txt
-linkdisk cat "INVITE" docs/notes.txt
-linkdisk get "INVITE" docs/notes.txt ./notes.txt
-linkdisk put "INVITE" ./notes.txt docs/notes.txt
-linkdisk mkdir "INVITE" docs/archive
-linkdisk mv "INVITE" docs/notes.txt docs/archive/notes.txt
+linkdir ls "INVITE"
+linkdir ls "INVITE" docs
+linkdir stat "INVITE" docs/notes.txt
+linkdir cat "INVITE" docs/notes.txt
+linkdir get "INVITE" docs/notes.txt ./notes.txt
+linkdir put "INVITE" ./notes.txt docs/notes.txt
+linkdir mkdir "INVITE" docs/archive
+linkdir mv "INVITE" docs/notes.txt docs/archive/notes.txt
 ```
 
 Remote paths are relative to the shared folder. Do not pass `C:\...` or `/home/...`.
@@ -237,9 +237,9 @@ Deleted items are moved into `.linkdisk-trash` inside the shared folder. That di
 Deleting from a mounted drive also goes to the trash on the sharing computer.
 
 ```bash
-linkdisk trash "INVITE"
-linkdisk restore "INVITE" TRASH_ID
-linkdisk empty-trash "INVITE"
+linkdir trash "INVITE"
+linkdir restore "INVITE" TRASH_ID
+linkdir empty-trash "INVITE"
 ```
 
 Restore refuses to overwrite a file that already exists at the original path. Emptying the trash cannot be undone.
@@ -250,7 +250,7 @@ The desktop app cannot manage trash yet. Download the CLI binary and run the com
 
 1. Create a test folder with a text file
 2. Start sharing and copy the LAN invite that begins with `127.0.0.1`
-3. In another terminal, run `linkdisk ls "INVITE"`, or paste the invite into the same desktop window and mount it
+3. In another terminal, run `linkdir ls "INVITE"`, or paste the invite into the same desktop window and mount it
 
 Use `127.0.0.1` only for this local test. Do not send that address to another device.
 
@@ -289,7 +289,7 @@ A same-network invite also checks that you reached the computer that created it.
 
 When the devices are on different networks, the connection may pass through a relay. The relay cannot read the files, but it may see that a connection happened.
 
-Files on disk stay as they are. LinkDisk encrypts the transfer. It does not add another password to the shared folder.
+Files on disk stay as they are. LinkDir encrypts the transfer. It does not add another password to the shared folder.
 
 Do not post invite codes publicly. Stop sharing when finished. Share only folders you are willing to let the other person read and change. Do not share a whole disk, home directory, or system folder.
 
@@ -300,7 +300,7 @@ Do not post invite codes publicly. Stop sharing when finished. Share only folder
 - Only one device should edit a file at a time. If another device tries to change it, the file is reported as in use. Wait until the other device closes the file, then save
 - If the sharing computer changes a file while a remote device is writing it, later remote saves fail so the local edit is not overwritten
 - If a command-line upload or phone write-back finds that the original file has changed, the local content is saved as `name (conflict).ext`
-- Access stops if the sharing computer sleeps, goes offline, or quits LinkDisk
+- Access stops if the sharing computer sleeps, goes offline, or quits LinkDir
 - Different networks need internet access. If an office network blocks the connection, it may be slow or fail
 - The desktop app cannot manage trash yet
 
@@ -308,17 +308,17 @@ Do not post invite codes publicly. Stop sharing when finished. Share only folder
 
 **The other computer cannot connect**
 
-- Confirm LinkDisk is still sharing and the computer is awake
+- Confirm LinkDir is still sharing and the computer is awake
 - Confirm the invite was copied in full
 - On a LAN, try the address the other computer can reach and check the firewall
 - On different networks, confirm both sides can reach the internet. If an office network blocks the connection, try the same-network invite or another network
-- Both sides need the same LinkDisk version
+- Both sides need the same LinkDir version
 
 **Windows cannot mount a drive letter**
 
 - Confirm WinFsp is installed
 - Pick a free drive letter
-- If Explorer hangs, end LinkDisk, open it again, and unmount
+- If Explorer hangs, end LinkDir, open it again, and unmount
 
 **Linux / macOS cannot mount**
 
@@ -362,20 +362,20 @@ In the desktop app, switch language from the top-right menu.
 
 | Command | Meaning |
 | --- | --- |
-| `linkdisk share <dir>` | Share a folder and print invite codes |
-| `linkdisk share <dir> --port 17420` | Choose the LAN port |
-| `linkdisk mount <invite> [location]` | Mount as a drive letter on Windows, or a folder on Linux / macOS |
-| `linkdisk ls <invite> [path]` | List a directory |
-| `linkdisk stat <invite> <path>` | Show file information |
-| `linkdisk cat <invite> <path>` | Print file contents |
-| `linkdisk get <invite> <remote> [local]` | Download a file |
-| `linkdisk put <invite> <local> [remote]` | Upload and overwrite a remote file |
-| `linkdisk mkdir <invite> <path>` | Create a directory |
-| `linkdisk mv <invite> <from> <to>` | Rename or move |
-| `linkdisk rm <invite> <path>` | Move a path to the share trash |
-| `linkdisk trash <invite>` | List the trash |
-| `linkdisk restore <invite> <id>` | Restore one trash item |
-| `linkdisk empty-trash <invite>` | Empty the trash |
-| `linkdisk --help` | Show help |
+| `linkdir share <dir>` | Share a folder and print invite codes |
+| `linkdir share <dir> --port 17420` | Choose the LAN port |
+| `linkdir mount <invite> [location]` | Mount as a drive letter on Windows, or a folder on Linux / macOS |
+| `linkdir ls <invite> [path]` | List a directory |
+| `linkdir stat <invite> <path>` | Show file information |
+| `linkdir cat <invite> <path>` | Print file contents |
+| `linkdir get <invite> <remote> [local]` | Download a file |
+| `linkdir put <invite> <local> [remote]` | Upload and overwrite a remote file |
+| `linkdir mkdir <invite> <path>` | Create a directory |
+| `linkdir mv <invite> <from> <to>` | Rename or move |
+| `linkdir rm <invite> <path>` | Move a path to the share trash |
+| `linkdir trash <invite>` | List the trash |
+| `linkdir restore <invite> <id>` | Restore one trash item |
+| `linkdir empty-trash <invite>` | Empty the trash |
+| `linkdir --help` | Show help |
 
 Invite arguments can be omitted when `LINKDISK_INVITE` is set.

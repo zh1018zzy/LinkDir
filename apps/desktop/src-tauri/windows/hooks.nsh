@@ -1,4 +1,4 @@
-; 安装 LinkDisk 后，如果本机还没有 WinFsp，就静默安装驱动。
+; 安装 LinkDir 后，如果本机还没有 WinFsp，就静默安装驱动。
 ; WinFsp 是盘符挂载所必需的，没有它只能共享、不能把远程目录挂成盘。
 
 !macro NSIS_HOOK_POSTINSTALL
@@ -10,13 +10,17 @@
   winfsp_ready:
   ; 局域网共享需要放行默认端口段，否则另一台电脑连不上。
   ExecWait 'netsh advfirewall firewall delete rule name="LinkDisk LAN"' $1
-  ExecWait 'netsh advfirewall firewall add rule name="LinkDisk LAN" dir=in action=allow protocol=TCP localport=17420-17440' $1
+  ExecWait 'netsh advfirewall firewall delete rule name="LinkDir LAN"' $1
+  ExecWait 'netsh advfirewall firewall add rule name="LinkDir LAN" dir=in action=allow protocol=TCP localport=17420-17440' $1
   ; 跨网连接使用随机 UDP 端口做打洞，按程序放行比固定端口更稳妥。
   ExecWait 'netsh advfirewall firewall delete rule name="LinkDisk WAN"' $1
-  ExecWait 'netsh advfirewall firewall add rule name="LinkDisk WAN" dir=in action=allow program="$INSTDIR\linkdisk-desktop.exe" enable=yes' $1
+  ExecWait 'netsh advfirewall firewall delete rule name="LinkDir WAN"' $1
+  ExecWait 'netsh advfirewall firewall add rule name="LinkDir WAN" dir=in action=allow program="$INSTDIR\linkdisk-desktop.exe" enable=yes' $1
 !macroend
 
 !macro NSIS_HOOK_POSTUNINSTALL
   ExecWait 'netsh advfirewall firewall delete rule name="LinkDisk LAN"' $1
   ExecWait 'netsh advfirewall firewall delete rule name="LinkDisk WAN"' $1
+  ExecWait 'netsh advfirewall firewall delete rule name="LinkDir LAN"' $1
+  ExecWait 'netsh advfirewall firewall delete rule name="LinkDir WAN"' $1
 !macroend
