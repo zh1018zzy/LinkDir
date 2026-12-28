@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 在 tauri android init 之后写入发布签名，供 Release 打出正式 APK。
+# 在 tauri android init 之后写入固定签名，正式包和测试包都用同一把证书。
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
