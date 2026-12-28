@@ -11,9 +11,12 @@ Thumbs.db
 /tmp-share
 /tmp-client
 /tmp-apk-inspect
+/dist-test
 /.npm-cache
 /.cargo/config.toml
 /dist-artifacts
+__pycache__/
+*.py[cod]
 apps/desktop/src-tauri/gen
 *.jks
 *.keystore
