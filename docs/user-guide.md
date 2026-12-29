@@ -49,7 +49,7 @@
 | macOS Apple Silicon | `Lount_<版本>_aarch64.dmg` | `lount-macos-aarch64` |
 | macOS Intel | `Lount_<版本>_x64.dmg` | `lount-macos-x86_64` |
 
-`<版本>` 是发布号，例如 `0.1.4`。同一发布页上还有 Android 的 `Lount_<版本>_android.apk`，以及未签名的 iOS 包 `Lount.ipa`。普通 iPhone 安装 iOS 包需要 Apple 开发者签名。
+`<版本>` 是发布号，例如 `0.1.5`。同一发布页上还有 Android 的 `Lount_<版本>_android.apk`，以及未签名的 iOS 包 `Lount.ipa`。普通 iPhone 安装 iOS 包需要 Apple 开发者签名。
 
 如果已经装过上一版，先按上一版的名称卸载，再安装这一版。这一版的上一版是 LinkDir。如果更早装过连盘或 LinkDisk，也先卸载。
 

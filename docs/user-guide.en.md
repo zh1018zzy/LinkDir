@@ -49,7 +49,7 @@ Download the files for your system from [GitHub Releases](https://github.com/zh1
 | macOS Apple Silicon | `Lount_<version>_aarch64.dmg` | `lount-macos-aarch64` |
 | macOS Intel | `Lount_<version>_x64.dmg` | `lount-macos-x86_64` |
 
-`<version>` is the release number, such as `0.1.4`. The same release page also has the Android `Lount_<version>_android.apk` and the unsigned iOS `Lount.ipa`. Installing the iOS package on a normal iPhone needs Apple developer signing.
+`<version>` is the release number, such as `0.1.5`. The same release page also has the Android `Lount_<version>_android.apk` and the unsigned iOS `Lount.ipa`. Installing the iOS package on a normal iPhone needs Apple developer signing.
 
 If a previous version is already installed, uninstall that version under its old name, then install this one. The previous release of this version is LinkDir. If 连盘 or LinkDisk is still installed, uninstall that first too.
 

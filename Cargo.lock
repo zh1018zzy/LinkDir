@@ -3046,7 +3046,7 @@ dependencies = [
 
 [[package]]
 name = "lount-cli"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "anyhow",
  "clap",
@@ -3064,7 +3064,7 @@ dependencies = [
 
 [[package]]
 name = "lount-core"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "hex",
  "if-addrs",
@@ -3086,7 +3086,7 @@ dependencies = [
 
 [[package]]
 name = "lount-desktop"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "cc",
  "jni 0.21.1",
@@ -3111,7 +3111,7 @@ dependencies = [
 
 [[package]]
 name = "lount-mobile"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "jni 0.21.1",
  "lount-core",
@@ -3123,7 +3123,7 @@ dependencies = [
 
 [[package]]
 name = "lount-mount"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "fuser",
  "libc",
@@ -3137,7 +3137,7 @@ dependencies = [
 
 [[package]]
 name = "lount-proto"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "serde",
  "serde_json",
