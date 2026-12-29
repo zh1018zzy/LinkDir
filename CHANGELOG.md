@@ -7,7 +7,7 @@
 ## 未发布
 
 - 英文名改为 Lount（原 LinkDir），中文名莲匣不变
-- 命令行程序改为 `lount`，应用标识改为 `app.lount.desktop`。以前装过旧版的需要先卸载再安装
+- 命令行程序改为 `lount`，应用标识改为 `app.lount.desktop`。先按上一版名称 LinkDir 卸载，再安装这一版
 
 ## 0.1.4 - 2026-12-28
 

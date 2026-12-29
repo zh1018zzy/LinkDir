@@ -51,6 +51,8 @@ Download the files for your system from [GitHub Releases](https://github.com/zh1
 
 `<version>` is the release number, such as `0.1.4`. The same release page also has the Android `Lount_<version>_android.apk` and the unsigned iOS `Lount.ipa`. Installing the iOS package on a normal iPhone needs Apple developer signing.
 
+If a previous version is already installed, uninstall that version under its old name, then install this one. The previous release of this version is LinkDir. If 连盘 or LinkDisk is still installed, uninstall that first too.
+
 - Windows: run the desktop installer. If WinFsp is missing, setup tries to install it silently. You can run the CLI binary as downloaded, or rename it to `lount.exe` and put it on PATH
 - Linux: install the `.deb` on Debian / Ubuntu, the `.rpm` on Fedora / RHEL / openSUSE, or mark the AppImage / CLI binary executable. Install FUSE before mounting. On Debian / Ubuntu:
 
@@ -66,7 +68,7 @@ sudo dnf install fuse3
 
 - macOS: open the `.dmg` and move the app to Applications. Install macFUSE before mounting and allow the system extension if prompted. Make the CLI binary executable with `chmod +x`
 
-- Android: download `Lount_<version>_android.apk`, allow installs from unknown sources, then open it. If 连盘, LinkDisk, or an older test build is already installed, uninstall it first
+- Android: download `Lount_<version>_android.apk`, allow installs from unknown sources, then open it. If a previous version is already installed, uninstall it first
 
 Later commands in this guide use `lount`. On Windows, if you did not rename the file, replace `lount` with `lount-windows-x86_64.exe`.
 

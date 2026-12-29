@@ -10,10 +10,12 @@
   winfsp_ready:
   ; 局域网共享需要放行默认端口段，否则另一台电脑连不上。
   ExecWait 'netsh advfirewall firewall delete rule name="LinkDisk LAN"' $1
+  ExecWait 'netsh advfirewall firewall delete rule name="LinkDir LAN"' $1
   ExecWait 'netsh advfirewall firewall delete rule name="Lount LAN"' $1
   ExecWait 'netsh advfirewall firewall add rule name="Lount LAN" dir=in action=allow protocol=TCP localport=17420-17440' $1
   ; 跨网连接使用随机 UDP 端口做打洞，按程序放行比固定端口更稳妥。
   ExecWait 'netsh advfirewall firewall delete rule name="LinkDisk WAN"' $1
+  ExecWait 'netsh advfirewall firewall delete rule name="LinkDir WAN"' $1
   ExecWait 'netsh advfirewall firewall delete rule name="Lount WAN"' $1
   ExecWait 'netsh advfirewall firewall add rule name="Lount WAN" dir=in action=allow program="$INSTDIR\lount-desktop.exe" enable=yes' $1
 !macroend
@@ -21,6 +23,8 @@
 !macro NSIS_HOOK_POSTUNINSTALL
   ExecWait 'netsh advfirewall firewall delete rule name="LinkDisk LAN"' $1
   ExecWait 'netsh advfirewall firewall delete rule name="LinkDisk WAN"' $1
+  ExecWait 'netsh advfirewall firewall delete rule name="LinkDir LAN"' $1
+  ExecWait 'netsh advfirewall firewall delete rule name="LinkDir WAN"' $1
   ExecWait 'netsh advfirewall firewall delete rule name="Lount LAN"' $1
   ExecWait 'netsh advfirewall firewall delete rule name="Lount WAN"' $1
 !macroend

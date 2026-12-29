@@ -51,6 +51,8 @@
 
 `<版本>` 是发布号，例如 `0.1.4`。同一发布页上还有 Android 的 `Lount_<版本>_android.apk`，以及未签名的 iOS 包 `Lount.ipa`。普通 iPhone 安装 iOS 包需要 Apple 开发者签名。
 
+如果已经装过上一版，先按上一版的名称卸载，再安装这一版。这一版的上一版是 LinkDir。如果更早装过连盘或 LinkDisk，也先卸载。
+
 - Windows：运行桌面安装包。若本机还没有 WinFsp，安装过程会尝试静默安装。命令行程序下载后可以直接运行，也可以改名为 `lount.exe` 再放到 PATH 里
 - Linux：Debian / Ubuntu 安装 `.deb`，Fedora / RHEL / openSUSE 安装 `.rpm`，或给 AppImage / 命令行程序执行权限后直接运行。挂载前先安装 FUSE。Debian / Ubuntu：
 
@@ -66,7 +68,7 @@ sudo dnf install fuse3
 
 - macOS：打开 `.dmg`，把应用放到“应用程序”。挂载前先安装 macFUSE，并按系统提示允许系统扩展。命令行程序需要先执行 `chmod +x`
 
-- Android：下载 `Lount_<版本>_android.apk`，允许安装未知来源应用后打开。如果以前装过连盘、LinkDisk 或更早的测试版，先卸载再安装
+- Android：下载 `Lount_<版本>_android.apk`，允许安装未知来源应用后打开。如果已经装过上一版，先卸载再安装
 
 手册后面的命令写成 `lount`。Windows 上如果没有改名，把命令里的 `lount` 换成 `lount-windows-x86_64.exe`。
 
