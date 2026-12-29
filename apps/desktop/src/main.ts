@@ -9,7 +9,6 @@ import {
   t,
   translateBackend,
   translateHint,
-  type Locale,
 } from "./i18n";
 
 interface AccessSession {
@@ -447,6 +446,32 @@ function renderStatusBadges(status: AppStatus): string {
   return badges.join("");
 }
 
+function renderLangSwitch(): string {
+  const locale = getLocale();
+  return `<div class="lang-switch" role="group" aria-label="${t("lang.label")}">
+    <button type="button" class="lang-option${locale === "zh-CN" ? " active" : ""}" data-locale="zh-CN" aria-pressed="${
+      locale === "zh-CN"
+    }">${t("lang.zh")}</button>
+    <button type="button" class="lang-option${locale === "en" ? " active" : ""}" data-locale="en" aria-pressed="${
+      locale === "en"
+    }">${t("lang.en")}</button>
+  </div>`;
+}
+
+function bindLangSwitch(nextStatus: () => Promise<AppStatus>) {
+  document.querySelectorAll<HTMLButtonElement>(".lang-option").forEach((button) => {
+    button.addEventListener("click", async () => {
+      const locale = button.dataset.locale;
+      if (locale !== "zh-CN" && locale !== "en") return;
+      if (locale === getLocale()) return;
+      setLocale(locale);
+      applyWindowTitle();
+      await syncBackendLocale();
+      render(await nextStatus());
+    });
+  });
+}
+
 function renderTabs(): string {
   return `
       <div class="tabs" role="tablist">
@@ -605,7 +630,6 @@ function render(status: AppStatus) {
         </div>`;
 
   const message = currentMessage();
-  const locale = getLocale();
   const mountHint = status.mountReady ? "" : `<p class="hint">${translateHint(status.mountHint)}</p>`;
 
   root.innerHTML = `
@@ -619,12 +643,7 @@ function render(status: AppStatus) {
           </div>
         </div>
         <div class="hero-side">
-          <label class="lang-switch">
-            <select id="locale-select" aria-label="${t("lang.label")}">
-              <option value="zh-CN" ${locale === "zh-CN" ? "selected" : ""}>${t("lang.zh")}</option>
-              <option value="en" ${locale === "en" ? "selected" : ""}>${t("lang.en")}</option>
-            </select>
-          </label>
+          ${renderLangSwitch()}
           <div class="badges">${renderStatusBadges(status)}</div>
         </div>
       </header>
@@ -790,7 +809,6 @@ function renderAndroid(status: AppStatus) {
           : ""
       }`
     : "";
-  const locale = getLocale();
   root.innerHTML = `
     ${renderStatusToast()}
     <div class="app">
@@ -803,12 +821,7 @@ function renderAndroid(status: AppStatus) {
           </div>
         </div>
         <div class="hero-side">
-          <label class="lang-switch">
-            <select id="locale-select" aria-label="${t("lang.label")}">
-              <option value="zh-CN" ${locale === "zh-CN" ? "selected" : ""}>${t("lang.zh")}</option>
-              <option value="en" ${locale === "en" ? "selected" : ""}>${t("lang.en")}</option>
-            </select>
-          </label>
+          ${renderLangSwitch()}
           <div class="badges">${renderStatusBadges(status)}</div>
         </div>
       </header>
@@ -832,7 +845,6 @@ function renderAndroid(status: AppStatus) {
 function renderMobile(status: AppStatus) {
   const root = document.querySelector<HTMLDivElement>("#app");
   if (!root) return;
-  const locale = getLocale();
   const rows = renderRemoteRows(status.clientWritable);
   root.innerHTML = `
     ${renderStatusToast()}
@@ -846,12 +858,7 @@ function renderMobile(status: AppStatus) {
           </div>
         </div>
         <div class="hero-side">
-          <label class="lang-switch">
-            <select id="locale-select" aria-label="${t("lang.label")}">
-              <option value="zh-CN" ${locale === "zh-CN" ? "selected" : ""}>${t("lang.zh")}</option>
-              <option value="en" ${locale === "en" ? "selected" : ""}>${t("lang.en")}</option>
-            </select>
-          </label>
+          ${renderLangSwitch()}
           <div class="badge">${
             status.clientActive
               ? t("mobile.connected", { name: status.clientShareName || "" })
@@ -903,6 +910,7 @@ function renderMobile(status: AppStatus) {
     </div>
     ${renderUpdateDialog()}
   `;
+  bindLangSwitch(currentStatus);
   bindMobile();
   bindUpdate();
 }
@@ -910,14 +918,6 @@ function renderMobile(status: AppStatus) {
 function bindMobile() {
   document.querySelector<HTMLElement>("[data-dismiss-toast]")?.addEventListener("click", async () => {
     dismissMessage();
-    render(await currentStatus());
-  });
-  document.querySelector<HTMLSelectElement>("#locale-select")?.addEventListener("change", async (event) => {
-    const value = (event.target as HTMLSelectElement).value;
-    if (value !== "zh-CN" && value !== "en") return;
-    setLocale(value as Locale);
-    applyWindowTitle();
-    await syncBackendLocale();
     render(await currentStatus());
   });
   const inviteInput = document.querySelector<HTMLInputElement>("#invite-input");
@@ -1209,14 +1209,7 @@ function bindViewSwitch() {
 
 function bind(status: AppStatus) {
   bindViewSwitch();
-  document.querySelector<HTMLSelectElement>("#locale-select")?.addEventListener("change", async (event) => {
-    const value = (event.target as HTMLSelectElement).value;
-    if (value !== "zh-CN" && value !== "en") return;
-    setLocale(value as Locale);
-    applyWindowTitle();
-    await syncBackendLocale();
-    render(await refresh());
-  });
+  bindLangSwitch(refresh);
 
   const sharePath = document.querySelector<HTMLInputElement>("#share-path");
   sharePath?.addEventListener("input", () => {

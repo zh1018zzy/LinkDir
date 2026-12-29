@@ -118,7 +118,7 @@ When finished, close programs that are using those files, then unmount. Do not f
 
 The desktop app can share one folder and mount one location at a time. Stop the current share or unmount before switching.
 
-Use the language menu in the top-right corner to switch between 中文 and English.
+Use the language switch in the top-right corner to switch between 中文 and English.
 
 ## Phone
 
@@ -394,7 +394,7 @@ $env:LOUNT_LANG = "zh-CN"
 export LOUNT_LANG=zh-CN
 ```
 
-In the desktop app, switch language from the top-right menu.
+In the desktop app, switch language with the top-right buttons.
 
 ## Command summary
 

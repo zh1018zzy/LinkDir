@@ -9,6 +9,7 @@
 - 英文名改为 Lount（原 LinkDir），中文名莲匣不变
 - 命令行程序改为 `lount`，应用标识改为 `app.lount.desktop`。先按上一版名称 LinkDir 卸载，再安装这一版
 - 英文口号改为 Share a folder. Use it anywhere.
+- 语言改成右上角的切换按钮，点一下就能在中文和 English 之间切换
 
 ## 0.1.4 - 2026-12-28
 
