@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-DOWNLOAD_PREFIX = "https://github.com/zh1018zzy/LinkDir/releases/download"
+DOWNLOAD_PREFIX = "https://github.com/zh1018zzy/Lount/releases/download"
 
 
 def version_from_args() -> str:
@@ -84,15 +84,15 @@ def main() -> int:
     version = version_from_args()
     tag = f"v{version}"
     platforms = {
-        "windows-x86_64": find_one(artifacts, [f"LinkDir_{version}_x64-setup.exe", "*-setup.exe"]),
-        "linux-x86_64": find_one(artifacts, [f"LinkDir_{version}_amd64.AppImage", "*.AppImage"]),
+        "windows-x86_64": find_one(artifacts, [f"Lount_{version}_x64-setup.exe", "*-setup.exe"]),
+        "linux-x86_64": find_one(artifacts, [f"Lount_{version}_amd64.AppImage", "*.AppImage"]),
         "darwin-aarch64": find_one(
             artifacts,
-            [f"LinkDir_{version}_aarch64.app.tar.gz", "*aarch64*.app.tar.gz"],
+            [f"Lount_{version}_aarch64.app.tar.gz", "*aarch64*.app.tar.gz"],
         ),
         "darwin-x86_64": find_one(
             artifacts,
-            [f"LinkDir_{version}_x64.app.tar.gz", "*x64.app.tar.gz", "*x86_64*.app.tar.gz"],
+            [f"Lount_{version}_x64.app.tar.gz", "*x64.app.tar.gz", "*x86_64*.app.tar.gz"],
         ),
     }
 

@@ -1,14 +1,14 @@
 [package]
-name = "linkdir-desktop"
+name = "lount-desktop"
 version = "0.1.4"
-description = "LinkDir 桌面客户端"
-authors = ["LinkDir"]
+description = "Lount 桌面客户端"
+authors = ["Lount"]
 edition = "2021"
 license = "Apache-2.0"
 
 # Tauri 桌面端拆成库，方便 Windows 入口和后续移动端共用。
 [lib]
-name = "linkdir_desktop_lib"
+name = "lount_desktop_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
@@ -23,10 +23,10 @@ jni = "0.21"
 ndk-context = "0.1"
 
 [dependencies]
-linkdir-core = { path = "../../../crates/linkdir-core" }
-linkdir-mobile.workspace = true
-linkdir-mount = { path = "../../../crates/linkdir-mount" }
-linkdir-proto = { path = "../../../crates/linkdir-proto" }
+lount-core = { path = "../../../crates/lount-core" }
+lount-mobile.workspace = true
+lount-mount = { path = "../../../crates/lount-mount" }
+lount-proto = { path = "../../../crates/lount-proto" }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

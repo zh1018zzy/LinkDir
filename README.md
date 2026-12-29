@@ -1,8 +1,8 @@
-# LinkDir
+# Lount
 
 Share a folder you can mount anywhere.
 
-中文名莲匣。把一台设备上的文件夹共享出去，另一台电脑或手机打开它。文件留在共享端，打开时再读取，不会先整份复制过去。
+中文名莲匣。Lount 取自 Lotus（莲）和 mount（挂载）。把一台设备上的文件夹共享出去，另一台电脑或手机打开它。文件留在共享端，打开时再读取，不会先整份复制过去。
 
 日常安装、互访和排错见使用手册：
 
@@ -31,9 +31,11 @@ Share a folder you can mount anywhere.
 
 ## 发布
 
-安装包发布在 [GitHub Releases](https://github.com/zh1018zzy/LinkDir/releases)。每一版的更新内容和修复内容见 [CHANGELOG.md](CHANGELOG.md)，文件名和安装步骤见使用手册的“安装”一节。
+安装包发布在 [GitHub Releases](https://github.com/zh1018zzy/Lount/releases)。每一版的更新内容和修复内容见 [CHANGELOG.md](CHANGELOG.md)，文件名和安装步骤见使用手册的“安装”一节。
 
-Windows 和 macOS 安装包在配置签名证书后会签名。还没有证书时，Windows 可能出现 SmartScreen 提示，macOS 需要在“隐私与安全性”里允许打开。发布流程读取这些 GitHub Secrets：`WINDOWS_CERTIFICATE`（Base64 或 `certutil -encode` 后的 PFX）、`WINDOWS_CERTIFICATE_PASSWORD`，可选 `WINDOWS_TIMESTAMP_URL`；macOS 使用 `APPLE_CERTIFICATE`、`APPLE_CERTIFICATE_PASSWORD`、`APPLE_SIGNING_IDENTITY`，以及公证用的 `APPLE_ID`、`APPLE_PASSWORD`、`APPLE_TEAM_ID`。
+Windows 发布包优先走 [SignPath Foundation](https://signpath.org/) 免费签名。申请和仓库配置见 [docs/signpath-setup.md](docs/signpath-setup.md)。签名政策见 [Code signing policy](docs/code-signing-policy.md)，隐私说明见 [Privacy policy](docs/privacy.md)。SignPath 通过后，Windows 上显示的发布者是 SignPath Foundation。
+
+还没有 SignPath 配置时，Windows 也可以继续使用 `WINDOWS_CERTIFICATE`（Base64 或 `certutil -encode` 后的 PFX）、`WINDOWS_CERTIFICATE_PASSWORD`，可选 `WINDOWS_TIMESTAMP_URL`。macOS 使用 `APPLE_CERTIFICATE`、`APPLE_CERTIFICATE_PASSWORD`、`APPLE_SIGNING_IDENTITY`，以及公证用的 `APPLE_ID`、`APPLE_PASSWORD`、`APPLE_TEAM_ID`。都还没配置时，Windows 可能出现 SmartScreen 提示，macOS 需要在“隐私与安全性”里允许打开。
 
 ## 编译
 
@@ -54,7 +56,7 @@ cargo test --workspace
 
 `cargo test --workspace` 也必须在项目根目录执行。跨网测试会访问公共中继。
 
-可执行文件在 `target/release/linkdir`。
+可执行文件在 `target/release/lount`。
 
 开发桌面界面：
 
@@ -82,21 +84,25 @@ npm run tauri -- build
 完整步骤见 [使用手册](docs/user-guide.md)。开发时可以这样快速确认共享是否起来：
 
 ```bash
-cargo run -p linkdir-cli -- share ./demo-share
+cargo run -p lount-cli -- share ./demo-share
 ```
 
 另开一个终端，用打印出来的共享码访问：
 
 ```bash
-cargo run -p linkdir-cli -- ls "共享码"
-cargo run -p linkdir-cli -- mount "共享码" M:
+cargo run -p lount-cli -- ls "共享码"
+cargo run -p lount-cli -- mount "共享码" M:
 ```
 
-Linux / macOS 把最后一条换成挂载目录，例如 `~/mnt/linkdir`。本机自测可用 `127.0.0.1` 共享码；发给其他设备时不要用这个地址。
+Linux / macOS 把最后一条换成挂载目录，例如 `~/mnt/lount`。本机自测可用 `127.0.0.1` 共享码；发给其他设备时不要用这个地址。
+
+## Code signing policy
+
+Free code signing provided by SignPath.io, certificate by SignPath Foundation. See [docs/code-signing-policy.md](docs/code-signing-policy.md) and [docs/privacy.md](docs/privacy.md).
 
 ## 许可证
 
-LinkDir 自身使用 Apache-2.0，见 [LICENSE](LICENSE)。
+Lount 自身使用 Apache-2.0，见 [LICENSE](LICENSE)。
 
 Windows 挂载使用 WinFsp 与 `winfsp` Rust 绑定：
 

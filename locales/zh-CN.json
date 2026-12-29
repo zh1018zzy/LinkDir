@@ -63,6 +63,7 @@
   "mount.active": "已挂到 {mountpoint}",
   "mount.link": "当前线路：{path}",
   "footer.tray": "关掉窗口后，共享和挂载仍会继续。",
+  "update.version": "版本 {version}",
   "update.check": "检查更新",
   "update.checking": "正在检查更新…",
   "update.latest": "已是最新版本。",
@@ -237,6 +238,6 @@
   "cli.connectInviteFailed": "无法连接 {invite}",
   "cli.updateLatest": "当前已是最新版本 {current}。",
   "cli.updateAvailable": "发现新版本 {latest}，当前是 {current}。",
-  "cli.updateDownload": "请到 https://github.com/zh1018zzy/LinkDir/releases 下载。桌面客户端也可以在窗口里直接更新。",
+  "cli.updateDownload": "请到 https://github.com/zh1018zzy/Lount/releases 下载。桌面客户端也可以在窗口里直接更新。",
   "cli.updateFailed": "无法检查更新"
 }

@@ -59,28 +59,28 @@ copy_one_as() {
 
 case "$PLATFORM" in
   windows-x86_64)
-    copy_cli "$PROFILE_DIR/linkdir.exe" "linkdir-windows-x86_64.exe"
+    copy_cli "$PROFILE_DIR/lount.exe" "lount-windows-x86_64.exe"
     copy_glob "$PROFILE_DIR/bundle/nsis/*.exe"
     copy_glob "$PROFILE_DIR/bundle/nsis/*.exe.sig"
     ;;
   linux-x86_64)
-    copy_cli "$PROFILE_DIR/linkdir" "linkdir-linux-x86_64"
+    copy_cli "$PROFILE_DIR/lount" "lount-linux-x86_64"
     copy_glob "$PROFILE_DIR/bundle/deb/*.deb"
     copy_glob "$PROFILE_DIR/bundle/rpm/*.rpm"
     copy_glob "$PROFILE_DIR/bundle/appimage/*.AppImage"
     copy_glob "$PROFILE_DIR/bundle/appimage/*.AppImage.sig"
     ;;
   macos-aarch64)
-    copy_cli "$PROFILE_DIR/linkdir" "linkdir-macos-aarch64"
+    copy_cli "$PROFILE_DIR/lount" "lount-macos-aarch64"
     copy_glob "$PROFILE_DIR/bundle/dmg/*.dmg"
-    copy_one_as "$PROFILE_DIR/bundle/macos/*.app.tar.gz" "LinkDir_${VERSION}_aarch64.app.tar.gz"
-    copy_one_as "$PROFILE_DIR/bundle/macos/*.app.tar.gz.sig" "LinkDir_${VERSION}_aarch64.app.tar.gz.sig"
+    copy_one_as "$PROFILE_DIR/bundle/macos/*.app.tar.gz" "Lount_${VERSION}_aarch64.app.tar.gz"
+    copy_one_as "$PROFILE_DIR/bundle/macos/*.app.tar.gz.sig" "Lount_${VERSION}_aarch64.app.tar.gz.sig"
     ;;
   macos-x86_64)
-    copy_cli "$PROFILE_DIR/linkdir" "linkdir-macos-x86_64"
+    copy_cli "$PROFILE_DIR/lount" "lount-macos-x86_64"
     copy_glob "$PROFILE_DIR/bundle/dmg/*.dmg"
-    copy_one_as "$PROFILE_DIR/bundle/macos/*.app.tar.gz" "LinkDir_${VERSION}_x64.app.tar.gz"
-    copy_one_as "$PROFILE_DIR/bundle/macos/*.app.tar.gz.sig" "LinkDir_${VERSION}_x64.app.tar.gz.sig"
+    copy_one_as "$PROFILE_DIR/bundle/macos/*.app.tar.gz" "Lount_${VERSION}_x64.app.tar.gz"
+    copy_one_as "$PROFILE_DIR/bundle/macos/*.app.tar.gz.sig" "Lount_${VERSION}_x64.app.tar.gz.sig"
     ;;
   *)
     echo "unknown ARTIFACT_PLATFORM: $PLATFORM" >&2

@@ -17,7 +17,17 @@ jobs:
   build:
     name: ${{ matrix.label }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 90
+    timeout-minutes: 360
+    permissions:
+      contents: read
+      actions: read
+    env:
+      SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+      SIGNPATH_ORGANIZATION_ID: ${{ secrets.SIGNPATH_ORGANIZATION_ID || vars.SIGNPATH_ORGANIZATION_ID }}
+      SIGNPATH_PROJECT_SLUG: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+      SIGNPATH_SIGNING_POLICY_SLUG: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+      SIGNPATH_BINARIES_ARTIFACT_SLUG: ${{ vars.SIGNPATH_BINARIES_ARTIFACT_SLUG }}
+      SIGNPATH_INSTALLER_ARTIFACT_SLUG: ${{ vars.SIGNPATH_INSTALLER_ARTIFACT_SLUG }}
     strategy:
       fail-fast: false
       matrix:
@@ -41,6 +51,17 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+
+      - name: Read package version
+        id: package-version
+        shell: bash
+        run: |
+          version="$(awk -F '"' '/^version = "/ { print $2; exit }' Cargo.toml)"
+          if [[ -z "$version" ]]; then
+            echo "missing version in Cargo.toml" >&2
+            exit 1
+          fi
+          echo "value=$version" >> "$GITHUB_OUTPUT"
 
       - name: Install Linux build dependencies
         if: runner.os == 'Linux'
@@ -105,10 +126,10 @@ jobs:
         run: cargo test --workspace --locked
 
       - name: Build CLI
-        run: cargo build --release --locked -p linkdir-cli ${{ matrix.rust_target && format('--target {0}', matrix.rust_target) || '' }}
+        run: cargo build --release --locked -p lount-cli ${{ matrix.rust_target && format('--target {0}', matrix.rust_target) || '' }}
 
       - name: Import Windows signing certificate
-        if: runner.os == 'Windows'
+        if: runner.os == 'Windows' && env.SIGNPATH_API_TOKEN == ''
         shell: pwsh
         env:
           WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
@@ -124,7 +145,7 @@ jobs:
           } else {
             $raw = ($raw -replace "\s", "")
           }
-          $certPath = Join-Path $env:RUNNER_TEMP "linkdir-codesign.pfx"
+          $certPath = Join-Path $env:RUNNER_TEMP "lount-codesign.pfx"
           [IO.File]::WriteAllBytes($certPath, [Convert]::FromBase64String($raw))
           $securePassword = ConvertTo-SecureString $env:WINDOWS_CERTIFICATE_PASSWORD -AsPlainText -Force
           $imported = @(Import-PfxCertificate -FilePath $certPath -CertStoreLocation Cert:\CurrentUser\My -Password $securePassword)
@@ -138,6 +159,7 @@ jobs:
           Write-Host "Imported Windows signing certificate $($cert.Thumbprint)"
 
       - name: Build desktop bundles
+        if: runner.os != 'Windows' || env.SIGNPATH_API_TOKEN == ''
         working-directory: apps/desktop
         shell: bash
         env:
@@ -188,6 +210,126 @@ jobs:
             npm run tauri -- build "${config_args[@]}"
           fi
 
+      - name: Check SignPath configuration
+        if: runner.os == 'Windows' && env.SIGNPATH_API_TOKEN != ''
+        shell: bash
+        run: |
+          missing=0
+          for name in SIGNPATH_ORGANIZATION_ID SIGNPATH_PROJECT_SLUG SIGNPATH_SIGNING_POLICY_SLUG; do
+            if [[ -z "${!name}" ]]; then
+              echo "missing $name" >&2
+              missing=1
+            fi
+          done
+          if [[ "$missing" -ne 0 ]]; then
+            exit 1
+          fi
+
+      - name: Build Windows app without installer
+        if: runner.os == 'Windows' && env.SIGNPATH_API_TOKEN != ''
+        working-directory: apps/desktop
+        run: npm run tauri -- build --no-bundle --no-sign
+
+      - name: Stage Windows binaries for SignPath
+        if: runner.os == 'Windows' && env.SIGNPATH_API_TOKEN != ''
+        shell: pwsh
+        run: ./scripts/stage-signpath-binaries.ps1
+
+      - name: Upload unsigned Windows binaries
+        id: upload-unsigned-binaries
+        if: runner.os == 'Windows' && env.SIGNPATH_API_TOKEN != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: lount-windows-unsigned-binaries-${{ github.run_id }}-${{ github.run_attempt }}
+          path: signpath-unsigned-binaries/*
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Sign Windows binaries with SignPath
+        if: runner.os == 'Windows' && env.SIGNPATH_API_TOKEN != ''
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ env.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ env.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ env.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ env.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: ${{ env.SIGNPATH_BINARIES_ARTIFACT_SLUG || 'windows-binaries' }}
+          github-artifact-id: ${{ steps.upload-unsigned-binaries.outputs.artifact-id }}
+          parameters: |
+            version: "${{ steps.package-version.outputs.value }}"
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 7200
+          output-artifact-directory: signpath-signed-binaries
+
+      - name: Apply signed Windows binaries
+        if: runner.os == 'Windows' && env.SIGNPATH_API_TOKEN != ''
+        shell: pwsh
+        run: ./scripts/apply-signpath-binaries.ps1
+
+      - name: Bundle NSIS installer around signed app
+        if: runner.os == 'Windows' && env.SIGNPATH_API_TOKEN != ''
+        working-directory: apps/desktop
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: npm run tauri -- bundle --bundles nsis --no-sign --no-binary-patching
+
+      - name: Stage Windows installer for SignPath
+        if: runner.os == 'Windows' && env.SIGNPATH_API_TOKEN != ''
+        shell: pwsh
+        run: ./scripts/stage-signpath-installer.ps1
+
+      - name: Upload unsigned Windows installer
+        id: upload-unsigned-installer
+        if: runner.os == 'Windows' && env.SIGNPATH_API_TOKEN != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: lount-windows-unsigned-installer-${{ github.run_id }}-${{ github.run_attempt }}
+          path: signpath-unsigned-installer/*
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Sign Windows installer with SignPath
+        if: runner.os == 'Windows' && env.SIGNPATH_API_TOKEN != ''
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ env.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ env.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ env.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ env.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: ${{ env.SIGNPATH_INSTALLER_ARTIFACT_SLUG || 'windows-installer' }}
+          github-artifact-id: ${{ steps.upload-unsigned-installer.outputs.artifact-id }}
+          parameters: |
+            version: "${{ steps.package-version.outputs.value }}"
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 7200
+          output-artifact-directory: signpath-signed-installer
+
+      - name: Ensure 7-Zip for installer payload check
+        if: runner.os == 'Windows' && env.SIGNPATH_API_TOKEN != ''
+        shell: pwsh
+        run: |
+          $sevenZip = Join-Path $env:ProgramFiles "7-Zip\7z.exe"
+          if (-not (Test-Path $sevenZip)) {
+            choco install 7zip -y --no-progress
+          }
+          if (-not (Test-Path $sevenZip) -and -not (Get-Command 7z -ErrorAction SilentlyContinue)) {
+            throw "7-Zip is required to verify the signed installer payload"
+          }
+
+      - name: Apply signed Windows installer
+        if: runner.os == 'Windows' && env.SIGNPATH_API_TOKEN != ''
+        shell: pwsh
+        run: ./scripts/apply-signpath-installer.ps1
+
+      - name: Refresh Windows updater signature
+        if: runner.os == 'Windows' && env.SIGNPATH_API_TOKEN != ''
+        shell: pwsh
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: ./scripts/resign-windows-updater.ps1
+
       - name: Collect artifacts
         shell: bash
         env:
@@ -197,7 +339,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: linkdir-${{ matrix.platform }}
+          name: lount-${{ matrix.platform }}
           path: dist-artifacts/*
           if-no-files-found: error
 
@@ -273,11 +415,11 @@ jobs:
           if [[ ! "$VERSION" =~ ^[0-9] ]]; then
             VERSION="$(python3 -c "import pathlib,re; text=pathlib.Path('Cargo.toml').read_text(); print(re.search(r'(?m)^version = \"([^\"]+)\"', text).group(1))")"
           fi
-          cp "$APK" "dist-artifacts/LinkDir_${VERSION}_android.apk"
+          cp "$APK" "dist-artifacts/Lount_${VERSION}_android.apk"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: linkdir-android-apk
+          name: lount-android-apk
           path: dist-artifacts/*
           if-no-files-found: error
 
@@ -314,7 +456,7 @@ jobs:
         run: npx tauri ios init --ci
 
       - name: Build mobile static library
-        run: cargo build --release --locked -p linkdir-mobile --target aarch64-apple-ios
+        run: cargo build --release --locked -p lount-mobile --target aarch64-apple-ios
 
       - name: Apply mobile file providers
         run: bash ./scripts/apply-mobile-overlay.sh
@@ -334,7 +476,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: linkdir-ios
+          name: lount-ios
           path: dist-artifacts/*
           if-no-files-found: error
 
@@ -378,7 +520,7 @@ jobs:
           else
             gh release create "${GITHUB_REF_NAME}" \
               --repo "${GITHUB_REPOSITORY}" \
-              --title "LinkDir ${GITHUB_REF_NAME}" \
+              --title "Lount ${GITHUB_REF_NAME}" \
               --notes-file release-notes.md \
               dist-artifacts/*
           fi

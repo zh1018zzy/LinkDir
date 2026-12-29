@@ -5,11 +5,11 @@
   <key>NSExtension</key>
   <dict>
     <key>NSExtensionFileProviderDocumentGroup</key>
-    <string>group.app.linkdir.desktop</string>
+    <string>group.app.lount.desktop</string>
     <key>NSExtensionPointIdentifier</key>
     <string>com.apple.fileprovider-nonui</string>
     <key>NSExtensionPrincipalClass</key>
-    <string>$(PRODUCT_MODULE_NAME).LinkDirFileProvider</string>
+    <string>$(PRODUCT_MODULE_NAME).LountFileProvider</string>
   </dict>
 </dict>
 </plist>

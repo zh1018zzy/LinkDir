@@ -94,9 +94,9 @@ type MessageState =
 
 type DesktopView = "share" | "mount";
 
-const viewKey = "linkdir.view";
+const viewKey = "lount.view";
 
-const skipUpdateKey = "linkdir.skipUpdate";
+const skipUpdateKey = "lount.skipUpdate";
 
 const state = {
   folder: "",
@@ -1448,7 +1448,7 @@ async function installAvailableUpdate() {
   }
   if (!state.update.canInstall) {
     try {
-      await invoke("open_url", { url: "https://github.com/zh1018zzy/LinkDir/releases" });
+      await invoke("open_url", { url: "https://github.com/zh1018zzy/Lount/releases" });
     } catch (error) {
       setBackendError(error);
       render(await currentStatus());

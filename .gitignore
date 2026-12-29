@@ -15,6 +15,10 @@ Thumbs.db
 /.npm-cache
 /.cargo/config.toml
 /dist-artifacts
+/signpath-unsigned-binaries
+/signpath-signed-binaries
+/signpath-unsigned-installer
+/signpath-signed-installer
 __pycache__/
 *.py[cod]
 apps/desktop/src-tauri/gen
@@ -24,6 +28,6 @@ keystore.properties
 design/logo/preview.html
 design/logo/preview.png
 design/logo/variants.png
-design/logo/linkdir-icon-256.png
-design/logo/linkdir-lockup.png
-design/logo/linkdir-tray-256.png
+design/logo/lount-icon-256.png
+design/logo/lount-lockup.png
+design/logo/lount-tray-256.png

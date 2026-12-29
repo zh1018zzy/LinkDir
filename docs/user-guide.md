@@ -1,6 +1,6 @@
 # 莲匣 使用手册
 
-莲匣（英文名 LinkDir）把一台设备上的文件夹共享出去，另一台电脑把它挂成盘符或本地文件夹，手机则在应用里打开。文件始终留在共享端，打开时按需读取，不会先整份同步过来。
+莲匣（英文名 Lount）把一台设备上的文件夹共享出去，另一台电脑把它挂成盘符或本地文件夹，手机则在应用里打开。文件始终留在共享端，打开时按需读取，不会先整份同步过来。
 
 这份手册面向日常使用。从源码编译见 [README](../README.md)。
 
@@ -36,22 +36,22 @@
 - 同一网络互访时，共享端防火墙要允许莲匣。Windows 安装包会放行所需端口
 - 不在同一网络时，两端都要能上网。有些公司网络会拦住这类连接，这时可能变慢或连不上
 
-Windows 和 macOS 安装包在配置签名证书后会签名。当前如果还没有证书，Windows 可能出现 SmartScreen 提示，macOS 需要在“隐私与安全性”里允许打开。
+当前安装包还没有 Windows / macOS 代码签名（Windows 版正在申请 SignPath Foundation 免费签名）。Windows 可能出现 SmartScreen 提示，macOS 需要在“隐私与安全性”里允许打开。
 
 ## 安装
 
-从 [GitHub Releases](https://github.com/zh1018zzy/LinkDir/releases) 下载对应文件。每个桌面系统都有桌面安装包和命令行程序。桌面安装包只安装图形界面。查看、还原、清空回收站目前要用命令行程序。
+从 [GitHub Releases](https://github.com/zh1018zzy/Lount/releases) 下载对应文件。每个桌面系统都有桌面安装包和命令行程序。桌面安装包只安装图形界面。查看、还原、清空回收站目前要用命令行程序。
 
 | 系统 | 桌面安装包 | 命令行程序 |
 | --- | --- | --- |
-| Windows | `LinkDir_<版本>_x64-setup.exe` | `linkdir-windows-x86_64.exe` |
-| Linux | `LinkDir_<版本>_amd64.deb`、`LinkDir-<版本>-1.x86_64.rpm` 或 `LinkDir_<版本>_amd64.AppImage` | `linkdir-linux-x86_64` |
-| macOS Apple Silicon | `LinkDir_<版本>_aarch64.dmg` | `linkdir-macos-aarch64` |
-| macOS Intel | `LinkDir_<版本>_x64.dmg` | `linkdir-macos-x86_64` |
+| Windows | `Lount_<版本>_x64-setup.exe` | `lount-windows-x86_64.exe` |
+| Linux | `Lount_<版本>_amd64.deb`、`Lount-<版本>-1.x86_64.rpm` 或 `Lount_<版本>_amd64.AppImage` | `lount-linux-x86_64` |
+| macOS Apple Silicon | `Lount_<版本>_aarch64.dmg` | `lount-macos-aarch64` |
+| macOS Intel | `Lount_<版本>_x64.dmg` | `lount-macos-x86_64` |
 
-`<版本>` 是发布号，例如 `0.1.4`。同一发布页上还有 Android 的 `LinkDir_<版本>_android.apk`，以及未签名的 iOS 包 `LinkDir.ipa`。普通 iPhone 安装 iOS 包需要 Apple 开发者签名。
+`<版本>` 是发布号，例如 `0.1.4`。同一发布页上还有 Android 的 `Lount_<版本>_android.apk`，以及未签名的 iOS 包 `Lount.ipa`。普通 iPhone 安装 iOS 包需要 Apple 开发者签名。
 
-- Windows：运行桌面安装包。若本机还没有 WinFsp，安装过程会尝试静默安装。命令行程序下载后可以直接运行，也可以改名为 `linkdir.exe` 再放到 PATH 里
+- Windows：运行桌面安装包。若本机还没有 WinFsp，安装过程会尝试静默安装。命令行程序下载后可以直接运行，也可以改名为 `lount.exe` 再放到 PATH 里
 - Linux：Debian / Ubuntu 安装 `.deb`，Fedora / RHEL / openSUSE 安装 `.rpm`，或给 AppImage / 命令行程序执行权限后直接运行。挂载前先安装 FUSE。Debian / Ubuntu：
 
 ```bash
@@ -66,13 +66,13 @@ sudo dnf install fuse3
 
 - macOS：打开 `.dmg`，把应用放到“应用程序”。挂载前先安装 macFUSE，并按系统提示允许系统扩展。命令行程序需要先执行 `chmod +x`
 
-- Android：下载 `LinkDir_<版本>_android.apk`，允许安装未知来源应用后打开。如果以前装过连盘、LinkDisk 或更早的测试版，先卸载再安装
+- Android：下载 `Lount_<版本>_android.apk`，允许安装未知来源应用后打开。如果以前装过连盘、LinkDisk 或更早的测试版，先卸载再安装
 
-手册后面的命令写成 `linkdir`。Windows 上如果没有改名，把命令里的 `linkdir` 换成 `linkdir-windows-x86_64.exe`。
+手册后面的命令写成 `lount`。Windows 上如果没有改名，把命令里的 `lount` 换成 `lount-windows-x86_64.exe`。
 
 ## 更新
 
-桌面端、Android 和 iPhone 打开后会检查 GitHub 上的最新版本。应用名称旁可以看到当前版本，窗口底部可以点“检查更新”。
+桌面端、Android 和 iPhone 打开后会检查 GitHub 上的最新版本。窗口底部可以看到当前版本，也可以点“检查更新”。
 
 - Windows、macOS，以及 Linux 的 AppImage：确认后会下载并安装，然后重新打开莲匣
 - Linux 如果是用 `.deb` 或 `.rpm` 安装的：会下载对应的新安装包并打开它
@@ -81,7 +81,7 @@ sudo dnf install fuse3
 - 如果正在共享、挂载或连接，更新前会先确认。更新会中断这些连接
 - 可以点“稍后”，或“跳过此版本”。跳过后，这一版不会再自动弹出，但仍可手动检查
 
-命令行不会自动替换自己。需要时执行 `linkdir update`，有新版本时再按提示重新下载。
+命令行不会自动替换自己。需要时执行 `lount update`，有新版本时再按提示重新下载。
 
 已经装好的 0.1.3 还不会自己检查更新。要先手动安装带更新功能的下一版，之后才能在应用里升级。
 
@@ -93,7 +93,7 @@ sudo dnf install fuse3
 
 1. 打开莲匣，点顶部的“共享”
 2. 选择要共享的文件夹
-3. 选择对方权限：可读写，或只读
+3. 在“对方权限”里选择“可读写”或“只读”
 4. 点击“开始共享”
 5. 复制“发给对方”里的共享码，发给另一台设备
 
@@ -112,9 +112,9 @@ sudo dnf install fuse3
    - Linux / macOS：选一个空文件夹，没有的话可以先建一个
 4. 点击挂载，然后打开这个盘符或文件夹
 
-用完后先关闭正在使用这些文件的程序，再点“取消挂载”。不要直接关电脑或强制结束进程，否则可能留下还挂着的盘符或挂载目录。托盘菜单里的“取消挂载”只断开这次挂载。
+用完后先关闭正在使用这些文件的程序，再点“卸载”。不要直接关电脑或强制结束进程，否则可能留下未卸载的盘符或挂载目录。
 
-同一时间，桌面端只能共享一个文件夹，也只能挂载一个位置。要换目录，先停止当前共享或先取消挂载。
+同一时间，桌面端只能共享一个文件夹，也只能挂载一个位置。要换目录，先停止当前共享或先卸载。
 
 界面右上角可以切换中文和 English。
 
@@ -126,8 +126,9 @@ Android 可以共享本机文件夹，也可以打开别人共享的文件夹。
 
 1. 打开莲匣，点顶部的“共享”
 2. 按提示允许访问所有文件
-3. 选择要共享的文件夹，选择对方权限，再点“开始共享”
-4. 复制共享码发给对方
+3. 选择要共享的文件夹，在“对方权限”里选择“可读写”或“只读”
+4. 点“开始共享”
+5. 复制共享码发给对方
 
 共享期间通知栏会显示“莲匣正在共享”。不要强制停止莲匣，否则对方会断开。用完后点“停止共享”。
 
@@ -150,45 +151,51 @@ Android 可以共享本机文件夹，也可以打开别人共享的文件夹。
 共享端：
 
 ```bash
-linkdir share ./demo-share
+lount share ./demo-share
 ```
 
 终端会打印共享码。保持这个窗口开着，或让进程继续运行。有设备连上或离开时会刷新列表。输入 `sessions` 再看一遍，输入 `kick <编号>` 断开其中一台。按 `Ctrl+C` 停止共享。
 
+只允许对方查看、不能修改时，加 `--read-only`：
+
+```bash
+lount share ./demo-share --read-only
+```
+
 访问端先确认能连上：
 
 ```bash
-linkdir ls "共享码"
+lount ls "共享码"
 ```
 
 再挂载：
 
 ```bash
 # Windows
-linkdir mount "共享码" M:
+lount mount "共享码" M:
 
 # Linux / macOS
-mkdir -p ~/mnt/linkdir
-linkdir mount "共享码" ~/mnt/linkdir
+mkdir -p ~/mnt/lount
+lount mount "共享码" ~/mnt/lount
 ```
 
-挂载成功后，就可以像普通文件夹一样打开、复制、编辑。按 `Ctrl+C` 取消挂载。
+挂载成功后，就可以像普通文件夹一样打开、复制、编辑。按 `Ctrl+C` 卸载。
 
 共享码较长，也可以先放进环境变量，后面的命令就不用每次粘贴：
 
 ```bash
 # Windows PowerShell
-$env:LINKDIR_INVITE = "共享码"
+$env:LOUNT_INVITE = "共享码"
 
 # Linux / macOS
-export LINKDIR_INVITE="共享码"
+export LOUNT_INVITE="共享码"
 ```
 
 之后可以直接：
 
 ```bash
-linkdir ls
-linkdir mount
+lount ls
+lount mount
 ```
 
 ## 怎么选共享码
@@ -241,35 +248,35 @@ iroh:……
 只想列目录、下载或上传，不必挂载，也不必安装 WinFsp / FUSE。
 
 ```bash
-linkdir ls "共享码"
-linkdir ls "共享码" docs
-linkdir stat "共享码" docs/notes.txt
-linkdir cat "共享码" docs/notes.txt
-linkdir get "共享码" docs/notes.txt ./notes.txt
-linkdir put "共享码" ./notes.txt docs/notes.txt
-linkdir mkdir "共享码" docs/archive
-linkdir mv "共享码" docs/notes.txt docs/archive/notes.txt
+lount ls "共享码"
+lount ls "共享码" docs
+lount stat "共享码" docs/notes.txt
+lount cat "共享码" docs/notes.txt
+lount get "共享码" docs/notes.txt ./notes.txt
+lount put "共享码" ./notes.txt docs/notes.txt
+lount mkdir "共享码" docs/archive
+lount mv "共享码" docs/notes.txt docs/archive/notes.txt
 ```
 
 远程路径一律相对共享根目录，不要写成 `C:\...` 或 `/home/...`。
 
 ## 删除和回收站
 
-删除不会立刻从共享端磁盘上消失，而是进入共享文件夹里的 `.linkdir-trash`。这个目录对访问端隐藏。
+删除不会立刻从共享端磁盘上消失，而是进入共享文件夹里的 `.lount-trash`。这个目录对访问端隐藏。
 
 挂载后在资源管理器或 Finder 里删除，同样会进入共享端回收站。
 
 命令行可以查看、还原和清空：
 
 ```bash
-linkdir trash "共享码"
-linkdir restore "共享码" 回收站编号
-linkdir empty-trash "共享码"
+lount trash "共享码"
+lount restore "共享码" 回收站编号
+lount empty-trash "共享码"
 ```
 
 `trash` 会列出编号、原路径和名称。还原时如果原来的路径已经有同名文件，会拒绝覆盖。清空回收站后不能再还原。
 
-桌面端目前不能直接管理回收站，需要下载命令行程序后执行上面的命令，或到共享端文件夹里查看 `.linkdir-trash`。
+桌面端目前不能直接管理回收站，需要下载命令行程序后执行上面的命令，或到共享端文件夹里查看 `.lount-trash`。
 
 ## 本机自己试一次
 
@@ -277,23 +284,23 @@ linkdir empty-trash "共享码"
 
 1. 准备一个测试文件夹，放一个文本文件
 2. 启动共享，复制 `127.0.0.1` 开头的局域网共享码
-3. 另开一个终端执行 `linkdir ls "共享码"`，或在同一个桌面窗口里粘贴共享码并挂载
+3. 另开一个终端执行 `lount ls "共享码"`，或在同一个桌面窗口里粘贴共享码并挂载
 
 本机测试可以用 `127.0.0.1`。发给另一台设备时，不要发这个地址。
 
-## 停止、取消挂载和退出
+## 停止、卸载和退出
 
 | 你想做的事 | 桌面端 | 命令行 |
 | --- | --- | --- |
 | 查看谁在访问 | 共享卡片里的“正在访问”，会显示直连或中继 | 共享窗口会刷新列表，也可输入 `sessions` |
 | 查看当前线路 | 挂载后看“当前线路” | 挂载成功后会打印，线路变化时再打印一次 |
 | 断开一台设备 | 在该设备旁点“断开” | 输入 `kick <编号>` |
-| 停止共享 | 点“停止共享”，或用托盘菜单；有人在访问时会先确认。没有共享时，托盘这项会停用 | 在共享窗口按 `Ctrl+C` |
-| 取消挂载 | 点“取消挂载”，或用托盘菜单。没有挂载时，托盘这项会停用 | 在挂载窗口按 `Ctrl+C` |
+| 停止共享 | 点“停止共享”，或用托盘菜单；有人在访问时会先确认 | 在共享窗口按 `Ctrl+C` |
+| 卸载挂载 | 点“卸载”，或用托盘菜单 | 在挂载窗口按 `Ctrl+C` |
 | 只关掉窗口 | 可以，共享和挂载会继续 | 不适用 |
-| 完全退出 | 托盘菜单选“退出” | 先停止共享并取消挂载 |
+| 完全退出 | 托盘菜单选“退出” | 先停止共享并卸载 |
 
-共享端停止后，访问端已经打开的文件会读写失败。先让对方取消挂载，再停止共享，更稳妥。
+共享端停止后，访问端已经打开的文件会读写失败。先让对方卸载，再停止共享，更稳妥。
 
 ## 安全说明
 
@@ -301,7 +308,12 @@ linkdir empty-trash "共享码"
 
 共享开始后，没有共享码的人进不来。
 
-开始共享时可以选择对方权限。可读写的共享码允许打开、修改、新建、改名、删除，以及还原或清空回收站。只读共享码只能列出和打开文件。没有账号。同一份共享码可以给多人同时使用。
+开始共享时可以选对方权限：
+
+- 可读写：拿到共享码的人可以打开、修改、新建、改名、删除，以及还原或清空回收站
+- 只读：只能打开和查看，不能修改、新建、改名或删除，也不能还原或清空回收站
+
+没有账号。同一份共享码可以给多人同时使用。
 
 对方只能看到你选中的那个文件夹，看不到文件夹外面的内容。回收站也不会出现在普通文件列表里。
 
@@ -324,12 +336,11 @@ linkdir empty-trash "共享码"
 ## 当前限制
 
 - 一次只能共享一个文件夹，桌面端一次只能挂载一个位置
-- 没有账号系统。开始共享时可以选择只读或可读写
-- 访问端短暂断线会自动重连。共享端休眠、断网或退出莲匣后，另一边仍然打不开
+- 没有账号系统；能不能修改由开始共享时选的“只读 / 可读写”决定
 - 同一文件同一时刻只适合一台设备修改。另一台再改时会提示文件正在被占用；等对方关闭文件后再保存
 - 共享端本机如果改了正在被远程写入的文件，远程后续保存会失败，避免盖掉本机刚改的内容
 - 用命令行或手机写回时，如果原文件已经被别人改过，本地内容会另存为 `文件名 (conflict).扩展名`
-- 共享端休眠、断网或退出莲匣后，另一边就打不开。访问端自己短暂掉线时会自动重连
+- 共享端休眠、断网或退出莲匣后，另一边就打不开
 - 不在同一网络时需要能上网。公司网络如果限制这类连接，可能变慢或连不上
 - 桌面端还不能管理回收站
 
@@ -347,7 +358,7 @@ linkdir empty-trash "共享码"
 
 - 确认已安装 WinFsp
 - 换一个空闲盘符
-- 如果资源管理器卡住，先结束莲匣，再重新打开后取消挂载
+- 如果资源管理器卡住，先结束莲匣，再重新打开后卸载
 
 **Linux / macOS 提示无法挂载**
 
@@ -373,16 +384,16 @@ linkdir empty-trash "共享码"
 
 **杀毒软件或 SmartScreen 拦截**
 
-如果这一版安装包还没有签名，Windows 可能提示未知发布者。确认安装包来自你信任的发布页后，再选择仍要运行。
+当前安装包未签名，Windows 可能提示未知发布者。确认安装包来自你信任的发布页后，再选择仍要运行。
 
 **命令行是英文，我想看中文**
 
 ```bash
 # Windows PowerShell
-$env:LINKDIR_LANG = "zh-CN"
+$env:LOUNT_LANG = "zh-CN"
 
 # Linux / macOS
-export LINKDIR_LANG=zh-CN
+export LOUNT_LANG=zh-CN
 ```
 
 桌面端在窗口右上角切换语言即可。
@@ -391,22 +402,22 @@ export LINKDIR_LANG=zh-CN
 
 | 命令 | 说明 |
 | --- | --- |
-| `linkdir share <目录>` | 共享文件夹，并打印共享码 |
-| `linkdir share <目录> --read-only` | 只读共享，对方只能查看 |
-| `linkdir share <目录> --port 17420` | 指定局域网端口 |
-| `linkdir mount <共享码> [位置]` | Windows 挂到盘符，Linux / macOS 挂到目录 |
-| `linkdir ls <共享码> [路径]` | 列目录 |
-| `linkdir stat <共享码> <路径>` | 查看文件信息 |
-| `linkdir cat <共享码> <路径>` | 输出文件内容 |
-| `linkdir get <共享码> <远程路径> [本地路径]` | 下载文件 |
-| `linkdir put <共享码> <本地路径> [远程路径]` | 上传并覆盖远程文件 |
-| `linkdir mkdir <共享码> <路径>` | 创建目录 |
-| `linkdir mv <共享码> <源> <目标>` | 重命名或移动 |
-| `linkdir rm <共享码> <路径>` | 删除到共享端回收站 |
-| `linkdir trash <共享码>` | 列出回收站 |
-| `linkdir restore <共享码> <编号>` | 还原回收站中的一项 |
-| `linkdir empty-trash <共享码>` | 清空回收站 |
-| `linkdir update` | 检查是否有新版本 |
-| `linkdir --help` | 查看帮助 |
+| `lount share <目录>` | 共享文件夹，并打印共享码 |
+| `lount share <目录> --port 17420` | 指定局域网端口 |
+| `lount share <目录> --read-only` | 只读共享，对方只能查看，不能修改 |
+| `lount mount <共享码> [位置]` | Windows 挂到盘符，Linux / macOS 挂到目录 |
+| `lount ls <共享码> [路径]` | 列目录 |
+| `lount stat <共享码> <路径>` | 查看文件信息 |
+| `lount cat <共享码> <路径>` | 输出文件内容 |
+| `lount get <共享码> <远程路径> [本地路径]` | 下载文件 |
+| `lount put <共享码> <本地路径> [远程路径]` | 上传并覆盖远程文件 |
+| `lount mkdir <共享码> <路径>` | 创建目录 |
+| `lount mv <共享码> <源> <目标>` | 重命名或移动 |
+| `lount rm <共享码> <路径>` | 删除到共享端回收站 |
+| `lount trash <共享码>` | 列出回收站 |
+| `lount restore <共享码> <编号>` | 还原回收站中的一项 |
+| `lount empty-trash <共享码>` | 清空回收站 |
+| `lount update` | 检查是否有新版本 |
+| `lount --help` | 查看帮助 |
 
-共享码参数都可以省略，改为读取环境变量 `LINKDIR_INVITE`。
+共享码参数都可以省略，改为读取环境变量 `LOUNT_INVITE`。

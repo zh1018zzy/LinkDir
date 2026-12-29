@@ -79,7 +79,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: linkdir-android-apk
+          name: lount-android-apk
           path: apps/desktop/src-tauri/gen/android/app/build/outputs/apk/**/*.apk
           if-no-files-found: error
 
@@ -116,7 +116,7 @@ jobs:
         run: npx tauri ios init --ci
 
       - name: Build mobile static library
-        run: cargo build --release --locked -p linkdir-mobile --target aarch64-apple-ios
+        run: cargo build --release --locked -p lount-mobile --target aarch64-apple-ios
 
       - name: Apply mobile file providers
         run: bash ./scripts/apply-mobile-overlay.sh
@@ -131,7 +131,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: linkdir-ios
+          name: lount-ios
           path: |
             apps/desktop/src-tauri/gen/apple/build/**/*.ipa
             apps/desktop/src-tauri/gen/apple/build/**/*.app

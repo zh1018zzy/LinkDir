@@ -1,12 +1,12 @@
 # 第三方声明
 
-LinkDir 自身使用 Apache-2.0，见 [LICENSE](LICENSE)。
+Lount 自身使用 Apache-2.0，见 [LICENSE](LICENSE)。
 
-Windows 挂载使用了下列第三方组件。分发 LinkDir 的 Windows 程序时，需要一并提供本文件和 `licenses/` 目录中的许可证文本。
+Windows 挂载使用了下列第三方组件。分发 Lount 的 Windows 程序时，需要一并提供本文件和 `licenses/` 目录中的许可证文本。
 
 ## WinFsp
 
-Windows 盘符挂载依赖 WinFsp。LinkDir 安装包捆绑的是未经修改的官方 `winfsp-setup.msi`。
+Windows 盘符挂载依赖 WinFsp。Lount 安装包捆绑的是未经修改的官方 `winfsp-setup.msi`。
 
 WinFsp - Windows File System Proxy, Copyright (C) Bill Zissimopoulos  
 https://github.com/winfsp/winfsp
@@ -22,7 +22,7 @@ Windows 版本链接了 `winfsp` crate（winfsp-rs）。该库使用 LGPL-3.0-on
 - LGPL-3.0 文本：[licenses/LGPL-3.0.txt](licenses/LGPL-3.0.txt)
 - GPL-3.0 文本：[licenses/GPL-3.0.txt](licenses/GPL-3.0.txt)
 
-LinkDir 的 Windows 程序会把该 LGPL 库一并编译进去。你可以按 LGPL-3.0 修改该库，并用本仓库源码重新编译 LinkDir，从而替换程序中的这一部分。
+Lount 的 Windows 程序会把该 LGPL 库一并编译进去。你可以按 LGPL-3.0 修改该库，并用本仓库源码重新编译 Lount，从而替换程序中的这一部分。
 
 ## 其他依赖
 

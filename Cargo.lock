@@ -3005,106 +3005,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "91d3c7928816ab9ebef4682f0ade7e64c74f0ecd50428cef4eeaa5aa62155307"
 
 [[package]]
-name = "linkdir-cli"
-version = "0.1.4"
-dependencies = [
- "anyhow",
- "clap",
- "linkdir-core",
- "linkdir-mount",
- "linkdir-proto",
- "reqwest 0.12.28",
- "serde_json",
- "tokio",
- "tracing",
- "tracing-subscriber",
- "winfsp",
-]
-
-[[package]]
-name = "linkdir-core"
-version = "0.1.4"
-dependencies = [
- "hex",
- "if-addrs",
- "iroh",
- "iroh-tickets",
- "libc",
- "linkdir-proto",
- "rand 0.8.8",
- "rcgen",
- "rustls",
- "serde",
- "serde_json",
- "sha2",
- "thiserror 2.0.24",
- "tokio",
- "tokio-rustls",
- "tracing",
-]
-
-[[package]]
-name = "linkdir-desktop"
-version = "0.1.4"
-dependencies = [
- "cc",
- "jni 0.21.1",
- "linkdir-core",
- "linkdir-mobile",
- "linkdir-mount",
- "linkdir-proto",
- "ndk-context",
- "reqwest 0.12.28",
- "serde",
- "serde_json",
- "sha2",
- "tauri",
- "tauri-build",
- "tauri-plugin-clipboard-manager",
- "tauri-plugin-dialog",
- "tauri-plugin-opener",
- "tauri-plugin-updater",
- "tokio",
- "winfsp",
-]
-
-[[package]]
-name = "linkdir-mobile"
-version = "0.1.4"
-dependencies = [
- "jni 0.21.1",
- "linkdir-core",
- "linkdir-proto",
- "serde",
- "serde_json",
- "tokio",
-]
-
-[[package]]
-name = "linkdir-mount"
-version = "0.1.4"
-dependencies = [
- "fuser",
- "libc",
- "linkdir-core",
- "linkdir-proto",
- "thiserror 2.0.24",
- "tokio",
- "tracing",
- "winfsp",
-]
-
-[[package]]
-name = "linkdir-proto"
-version = "0.1.4"
-dependencies = [
- "serde",
- "serde_json",
- "thiserror 2.0.24",
- "tokio",
-]
-
-[[package]]
 name = "linux-raw-sys"
 version = "0.12.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3142,6 +3042,107 @@ dependencies = [
  "scoped-tls",
  "tracing",
  "tracing-subscriber",
+]
+
+[[package]]
+name = "lount-cli"
+version = "0.1.4"
+dependencies = [
+ "anyhow",
+ "clap",
+ "lount-core",
+ "lount-mount",
+ "lount-proto",
+ "reqwest 0.12.28",
+ "serde_json",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+ "winfsp",
+ "winresource",
+]
+
+[[package]]
+name = "lount-core"
+version = "0.1.4"
+dependencies = [
+ "hex",
+ "if-addrs",
+ "iroh",
+ "iroh-tickets",
+ "libc",
+ "lount-proto",
+ "rand 0.8.8",
+ "rcgen",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror 2.0.24",
+ "tokio",
+ "tokio-rustls",
+ "tracing",
+]
+
+[[package]]
+name = "lount-desktop"
+version = "0.1.4"
+dependencies = [
+ "cc",
+ "jni 0.21.1",
+ "lount-core",
+ "lount-mobile",
+ "lount-mount",
+ "lount-proto",
+ "ndk-context",
+ "reqwest 0.12.28",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-clipboard-manager",
+ "tauri-plugin-dialog",
+ "tauri-plugin-opener",
+ "tauri-plugin-updater",
+ "tokio",
+ "winfsp",
+]
+
+[[package]]
+name = "lount-mobile"
+version = "0.1.4"
+dependencies = [
+ "jni 0.21.1",
+ "lount-core",
+ "lount-proto",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "lount-mount"
+version = "0.1.4"
+dependencies = [
+ "fuser",
+ "libc",
+ "lount-core",
+ "lount-proto",
+ "thiserror 2.0.24",
+ "tokio",
+ "tracing",
+ "winfsp",
+]
+
+[[package]]
+name = "lount-proto"
+version = "0.1.4"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.24",
+ "tokio",
 ]
 
 [[package]]
@@ -7407,6 +7408,16 @@ checksum = "7d6f32a0ff4a9f6f01231eb2059cc85479330739333e0e58cadf03b6af2cca10"
 dependencies = [
  "cfg-if",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "winresource"
+version = "0.1.34"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a2bc6d36480b829272a5bdabf08e6dca8004761c1da7e35efef800540c66221b"
+dependencies = [
+ "toml",
+ "version_check",
 ]
 
 [[package]]

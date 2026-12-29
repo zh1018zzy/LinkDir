@@ -10,7 +10,7 @@ const dictionaries: Record<Locale, Dictionary> = {
   en,
 };
 
-const storageKey = "linkdir.locale";
+const storageKey = "lount.locale";
 
 let currentLocale: Locale = detectLocale();
 

@@ -3,6 +3,6 @@
 
 fn main() {
     // 必须在任何 WinFsp 调用之前准备 DLL 搜索路径；延迟加载后启动本身不再依赖 PATH。
-    linkdir_mount::prepare_runtime();
-    linkdir_desktop_lib::run()
+    lount_mount::prepare_runtime();
+    lount_desktop_lib::run()
 }

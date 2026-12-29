@@ -1,4 +1,4 @@
-//! LinkDir 桌面端：共享、挂载、托盘常驻。
+//! Lount 桌面端：共享、挂载、托盘常驻。
 
 #[cfg(target_os = "android")]
 mod android;
@@ -8,9 +8,9 @@ mod update;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use linkdir_core::{generate_token, AccessSession, Invite, RemoteShare, ShareConfig, ShareRuntime};
-use linkdir_mount::{mount_share, MountHandle};
-use linkdir_proto::DEFAULT_PORT;
+use lount_core::{generate_token, AccessSession, Invite, RemoteShare, ShareConfig, ShareRuntime};
+use lount_mount::{mount_share, MountHandle};
+use lount_proto::DEFAULT_PORT;
 use serde::Serialize;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 use tauri::image::Image;
@@ -143,11 +143,11 @@ async fn get_status(state: tauri::State<'_, AppState>) -> Result<AppStatus, Stri
         mobile: is_mobile(),
         android: cfg!(target_os = "android"),
         client_active: {
-            let client = linkdir_mobile::status();
+            let client = lount_mobile::status();
             client.active
         },
         client_share_name: {
-            let name = linkdir_mobile::status().share_name;
+            let name = lount_mobile::status().share_name;
             if name.is_empty() {
                 None
             } else {
@@ -155,15 +155,15 @@ async fn get_status(state: tauri::State<'_, AppState>) -> Result<AppStatus, Stri
             }
         },
         client_path: {
-            let path = linkdir_mobile::status().path;
+            let path = lount_mobile::status().path;
             if path.is_empty() {
                 None
             } else {
                 Some(path)
             }
         },
-        client_rtt_ms: linkdir_mobile::status().rtt_ms,
-        client_writable: linkdir_mobile::status().writable,
+        client_rtt_ms: lount_mobile::status().rtt_ms,
+        client_writable: lount_mobile::status().writable,
     })
 }
 
@@ -333,8 +333,8 @@ fn open_url(url: String) -> Result<(), String> {
     const ALLOWED: [&str; 4] = [
         "https://github.com/winfsp/winfsp",
         "https://github.com/SnowflakePowered/winfsp-rs",
-        "https://github.com/zh1018zzy/LinkDir/releases",
-        "https://github.com/zh1018zzy/LinkDir/releases/latest",
+        "https://github.com/zh1018zzy/Lount/releases",
+        "https://github.com/zh1018zzy/Lount/releases/latest",
     ];
     if !ALLOWED.contains(&url.as_str()) {
         return Err("url_not_allowed".into());
@@ -377,7 +377,7 @@ async fn connect_client(invite: String) -> Result<ClientView, String> {
     if invite.is_empty() {
         return Err("need_invite".into());
     }
-    let status = tokio::task::spawn_blocking(move || linkdir_mobile::connect(&invite))
+    let status = tokio::task::spawn_blocking(move || lount_mobile::connect(&invite))
         .await
         .map_err(|err| format!("connect_failed:{err}"))??;
     #[cfg(target_os = "android")]
@@ -387,15 +387,15 @@ async fn connect_client(invite: String) -> Result<ClientView, String> {
 
 #[tauri::command]
 fn disconnect_client() -> ClientView {
-    linkdir_mobile::disconnect();
+    lount_mobile::disconnect();
     #[cfg(target_os = "android")]
     android::notify_roots();
-    ClientView::from(linkdir_mobile::status())
+    ClientView::from(lount_mobile::status())
 }
 
 #[tauri::command]
 async fn list_remote(path: String) -> Result<Vec<RemoteEntry>, String> {
-    let entries = tokio::task::spawn_blocking(move || linkdir_mobile::list(&path))
+    let entries = tokio::task::spawn_blocking(move || lount_mobile::list(&path))
         .await
         .map_err(|err| format!("list_failed:{err}"))??;
     Ok(entries
@@ -411,7 +411,7 @@ async fn list_remote(path: String) -> Result<Vec<RemoteEntry>, String> {
 
 #[tauri::command]
 async fn open_remote_file(app: AppHandle, path: String) -> Result<String, String> {
-    let local = tokio::task::spawn_blocking(move || linkdir_mobile::prepare_open(&path))
+    let local = tokio::task::spawn_blocking(move || lount_mobile::prepare_open(&path))
         .await
         .map_err(|err| format!("read_failed:{err}"))??;
     open_local_file(&app, &local)?;
@@ -419,8 +419,8 @@ async fn open_remote_file(app: AppHandle, path: String) -> Result<String, String
 }
 
 #[tauri::command]
-async fn sync_opened_files() -> Result<linkdir_mobile::SyncReport, String> {
-    tokio::task::spawn_blocking(linkdir_mobile::sync_opened)
+async fn sync_opened_files() -> Result<lount_mobile::SyncReport, String> {
+    tokio::task::spawn_blocking(lount_mobile::sync_opened)
         .await
         .map_err(|err| format!("write_failed:{err}"))?
         .map_err(|err| format!("write_failed:{err}"))
@@ -428,7 +428,7 @@ async fn sync_opened_files() -> Result<linkdir_mobile::SyncReport, String> {
 
 #[tauri::command]
 async fn upload_remote(local: String, dir: String) -> Result<String, String> {
-    tokio::task::spawn_blocking(move || linkdir_mobile::upload_from(&local, &dir))
+    tokio::task::spawn_blocking(move || lount_mobile::upload_from(&local, &dir))
         .await
         .map_err(|err| format!("write_failed:{err}"))?
         .map_err(|err| format!("write_failed:{err}"))
@@ -437,8 +437,8 @@ async fn upload_remote(local: String, dir: String) -> Result<String, String> {
 #[tauri::command]
 async fn upload_remote_bytes(dir: String, name: String, data: Vec<u8>) -> Result<String, String> {
     tokio::task::spawn_blocking(move || {
-        let remote = linkdir_mobile::join_remote(&dir, &name)?;
-        linkdir_mobile::write_bytes(&remote, &data)?;
+        let remote = lount_mobile::join_remote(&dir, &name)?;
+        lount_mobile::write_bytes(&remote, &data)?;
         Ok(remote)
     })
     .await
@@ -448,7 +448,7 @@ async fn upload_remote_bytes(dir: String, name: String, data: Vec<u8>) -> Result
 
 #[tauri::command]
 async fn upload_begin(dir: String, name: String) -> Result<String, String> {
-    tokio::task::spawn_blocking(move || linkdir_mobile::upload_begin(&dir, &name))
+    tokio::task::spawn_blocking(move || lount_mobile::upload_begin(&dir, &name))
         .await
         .map_err(|err| format!("write_failed:{err}"))?
         .map_err(|err| format!("write_failed:{err}"))
@@ -456,7 +456,7 @@ async fn upload_begin(dir: String, name: String) -> Result<String, String> {
 
 #[tauri::command]
 async fn upload_append(id: String, data: Vec<u8>) -> Result<(), String> {
-    tokio::task::spawn_blocking(move || linkdir_mobile::upload_append(&id, &data))
+    tokio::task::spawn_blocking(move || lount_mobile::upload_append(&id, &data))
         .await
         .map_err(|err| format!("write_failed:{err}"))?
         .map_err(|err| format!("write_failed:{err}"))
@@ -464,7 +464,7 @@ async fn upload_append(id: String, data: Vec<u8>) -> Result<(), String> {
 
 #[tauri::command]
 async fn upload_finish(id: String) -> Result<String, String> {
-    tokio::task::spawn_blocking(move || linkdir_mobile::upload_finish(&id))
+    tokio::task::spawn_blocking(move || lount_mobile::upload_finish(&id))
         .await
         .map_err(|err| format!("write_failed:{err}"))?
         .map_err(|err| format!("write_failed:{err}"))
@@ -473,8 +473,8 @@ async fn upload_finish(id: String) -> Result<String, String> {
 #[tauri::command]
 async fn mkdir_remote(dir: String, name: String) -> Result<String, String> {
     tokio::task::spawn_blocking(move || {
-        let remote = linkdir_mobile::join_remote(&dir, &name)?;
-        linkdir_mobile::mkdir(&remote)?;
+        let remote = lount_mobile::join_remote(&dir, &name)?;
+        lount_mobile::mkdir(&remote)?;
         Ok(remote)
     })
     .await
@@ -484,7 +484,7 @@ async fn mkdir_remote(dir: String, name: String) -> Result<String, String> {
 
 #[tauri::command]
 async fn delete_remote(path: String) -> Result<(), String> {
-    tokio::task::spawn_blocking(move || linkdir_mobile::unlink(&path))
+    tokio::task::spawn_blocking(move || lount_mobile::unlink(&path))
         .await
         .map_err(|err| format!("write_failed:{err}"))?
         .map_err(|err| format!("write_failed:{err}"))
@@ -494,8 +494,8 @@ async fn delete_remote(path: String) -> Result<(), String> {
 async fn rename_remote(from: String, name: String) -> Result<String, String> {
     tokio::task::spawn_blocking(move || {
         let parent = from.rsplit_once('/').map(|(dir, _)| dir).unwrap_or("");
-        let to = linkdir_mobile::join_remote(parent, &name)?;
-        linkdir_mobile::rename(&from, &to)?;
+        let to = lount_mobile::join_remote(parent, &name)?;
+        lount_mobile::rename(&from, &to)?;
         Ok(to)
     })
     .await
@@ -542,8 +542,8 @@ struct ClientView {
     rtt_ms: Option<u32>,
 }
 
-impl From<linkdir_mobile::ClientStatus> for ClientView {
-    fn from(status: linkdir_mobile::ClientStatus) -> Self {
+impl From<lount_mobile::ClientStatus> for ClientView {
+    fn from(status: lount_mobile::ClientStatus) -> Self {
         Self {
             active: status.active,
             share_name: status.share_name,
@@ -574,9 +574,9 @@ async fn pick_share_folder() -> Result<Option<String>, String> {
 #[cfg(target_os = "ios")]
 fn ios_app_group_dir() -> Option<PathBuf> {
     extern "C" {
-        fn linkdir_ios_app_group_path() -> *const std::os::raw::c_char;
+        fn lount_ios_app_group_path() -> *const std::os::raw::c_char;
     }
-    let ptr = unsafe { linkdir_ios_app_group_path() };
+    let ptr = unsafe { lount_ios_app_group_path() };
     if ptr.is_null() {
         return None;
     }
@@ -587,9 +587,9 @@ fn ios_app_group_dir() -> Option<PathBuf> {
 #[cfg(target_os = "ios")]
 fn ios_register_file_provider() {
     extern "C" {
-        fn linkdir_ios_register_file_provider();
+        fn lount_ios_register_file_provider();
     }
-    unsafe { linkdir_ios_register_file_provider() }
+    unsafe { lount_ios_register_file_provider() }
 }
 
 #[tauri::command]
@@ -652,7 +652,7 @@ fn default_mountpoint() -> String {
     #[cfg(not(windows))]
     {
         let home = std::env::var("HOME").unwrap_or_else(|_| ".".into());
-        format!("{home}/LinkDir")
+        format!("{home}/Lount")
     }
 }
 
@@ -1002,24 +1002,24 @@ pub fn run() {
         .setup(|app| {
             #[cfg(target_os = "android")]
             {
-                linkdir_mobile::keep_android_jni();
+                lount_mobile::keep_android_jni();
                 // Application 已经把存储目录设成 filesDir，系统文件入口也读这里。
-                let _ = linkdir_mobile::restore();
+                let _ = lount_mobile::restore();
             }
             #[cfg(target_os = "ios")]
             {
                 if let Some(dir) = ios_app_group_dir() {
                     let _ = std::fs::create_dir_all(&dir);
-                    linkdir_mobile::set_storage_dir(&dir);
-                    let _ = linkdir_mobile::restore();
+                    lount_mobile::set_storage_dir(&dir);
+                    let _ = lount_mobile::restore();
                 }
                 ios_register_file_provider();
             }
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
             if let Ok(dir) = app.path().app_data_dir() {
                 let _ = std::fs::create_dir_all(&dir);
-                linkdir_mobile::set_storage_dir(&dir);
-                let _ = linkdir_mobile::restore();
+                lount_mobile::set_storage_dir(&dir);
+                let _ = lount_mobile::restore();
             }
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
             {
@@ -1038,7 +1038,7 @@ pub fn run() {
             let _ = (window, event);
         })
         .build(tauri::generate_context!())
-        .expect("启动 LinkDir 失败")
+        .expect("启动 Lount 失败")
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
                 if let Some(state) = app.try_state::<AppState>() {

@@ -1,11 +1,11 @@
 [workspace]
 resolver = "2"
 members = [
-    "crates/linkdir-proto",
-    "crates/linkdir-core",
-    "crates/linkdir-mount",
-    "crates/linkdir-mobile",
-    "crates/linkdir-cli",
+    "crates/lount-proto",
+    "crates/lount-core",
+    "crates/lount-mount",
+    "crates/lount-mobile",
+    "crates/lount-cli",
     "apps/desktop/src-tauri",
 ]
 
@@ -13,7 +13,7 @@ members = [
 version = "0.1.4"
 edition = "2021"
 license = "Apache-2.0"
-repository = "https://github.com/zh1018zzy/LinkDir"
+repository = "https://github.com/zh1018zzy/Lount"
 rust-version = "1.94"
 
 [workspace.dependencies]
@@ -27,7 +27,7 @@ thiserror = "2"
 tokio = { version = "1", features = ["full"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
-linkdir-proto = { path = "crates/linkdir-proto" }
-linkdir-core = { path = "crates/linkdir-core" }
-linkdir-mount = { path = "crates/linkdir-mount" }
-linkdir-mobile = { path = "crates/linkdir-mobile" }
+lount-proto = { path = "crates/lount-proto" }
+lount-core = { path = "crates/lount-core" }
+lount-mount = { path = "crates/lount-mount" }
+lount-mobile = { path = "crates/lount-mobile" }

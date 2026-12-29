@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  SignPath 制品配置：一次签桌面程序和命令行程序。
+  在 SignPath 项目里新建 artifact configuration，slug 建议用 windows-binaries，
+  把本文件内容贴进去。GitHub Actions 上传的是 zip。
+-->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <parameters>
+    <parameter name="version" required="true" />
+  </parameters>
+  <zip-file>
+    <pe-file path="lount-desktop.exe" product-name="Lount" product-version="${version}" file-version="${version}">
+      <authenticode-sign />
+    </pe-file>
+    <pe-file path="lount.exe" product-name="Lount" product-version="${version}" file-version="${version}">
+      <authenticode-sign />
+    </pe-file>
+  </zip-file>
+</artifact-configuration>

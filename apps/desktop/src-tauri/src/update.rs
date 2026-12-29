@@ -14,12 +14,12 @@ use tauri_plugin_updater::UpdaterExt;
 
 use crate::AppState;
 
-pub const RELEASES_PAGE: &str = "https://github.com/zh1018zzy/LinkDir/releases";
+pub const RELEASES_PAGE: &str = "https://github.com/zh1018zzy/Lount/releases";
 const LATEST_JSON: &str =
-    "https://github.com/zh1018zzy/LinkDir/releases/latest/download/latest.json";
-const API_LATEST: &str = "https://api.github.com/repos/zh1018zzy/LinkDir/releases/latest";
+    "https://github.com/zh1018zzy/Lount/releases/latest/download/latest.json";
+const API_LATEST: &str = "https://api.github.com/repos/zh1018zzy/Lount/releases/latest";
 #[cfg(any(target_os = "android", target_os = "linux"))]
-const DOWNLOAD_PREFIX: &str = "https://github.com/zh1018zzy/LinkDir/releases/download";
+const DOWNLOAD_PREFIX: &str = "https://github.com/zh1018zzy/Lount/releases/download";
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -100,7 +100,7 @@ pub fn current_version() -> String {
 }
 
 pub fn auto_check_enabled() -> bool {
-    if std::env::var("LINKDIR_UPDATE_CHECK").ok().as_deref() == Some("1") {
+    if std::env::var("LOUNT_UPDATE_CHECK").ok().as_deref() == Some("1") {
         return true;
     }
     !cfg!(debug_assertions)
@@ -399,7 +399,7 @@ async fn fetch_github_api() -> Result<ReleaseMeta, String> {
 #[cfg(target_os = "android")]
 async fn android_package(meta: &ReleaseMeta) -> Result<PackageUpdate, String> {
     let version = normalize_version(&meta.version);
-    let file_name = format!("LinkDir_{version}_android.apk");
+    let file_name = format!("Lount_{version}_android.apk");
     package_from_release(meta, &version, &file_name, PackageAction::AndroidApk).await
 }
 
@@ -407,11 +407,11 @@ async fn android_package(meta: &ReleaseMeta) -> Result<PackageUpdate, String> {
 async fn linux_native_package(meta: &ReleaseMeta) -> Result<PackageUpdate, String> {
     let version = normalize_version(&meta.version);
     if linux_uses_rpm() {
-        let fallback = format!("LinkDir-{version}-1.x86_64.rpm");
+        let fallback = format!("Lount-{version}-1.x86_64.rpm");
         let file_name = asset_name_ending_with(meta, ".rpm").unwrap_or(fallback);
         return package_from_release(meta, &version, &file_name, PackageAction::LinuxRpm).await;
     }
-    let file_name = format!("LinkDir_{version}_amd64.deb");
+    let file_name = format!("Lount_{version}_amd64.deb");
     package_from_release(meta, &version, &file_name, PackageAction::LinuxDeb).await
 }
 
@@ -553,7 +553,7 @@ async fn http_text(url: &str) -> Result<String, String> {
 
 fn check_client() -> Result<reqwest::Client, String> {
     reqwest::Client::builder()
-        .user_agent(format!("LinkDir/{}", current_version()))
+        .user_agent(format!("Lount/{}", current_version()))
         .timeout(Duration::from_secs(20))
         .build()
         .map_err(|err| format!("update_check_failed:{err}"))
@@ -561,7 +561,7 @@ fn check_client() -> Result<reqwest::Client, String> {
 
 fn download_client() -> Result<reqwest::Client, String> {
     reqwest::Client::builder()
-        .user_agent(format!("LinkDir/{}", current_version()))
+        .user_agent(format!("Lount/{}", current_version()))
         .timeout(Duration::from_secs(600))
         .build()
         .map_err(|err| format!("update_download_failed:{err}"))
@@ -576,7 +576,7 @@ fn update_dir(app: &AppHandle) -> Result<PathBuf, String> {
 }
 
 fn install_supported() -> bool {
-    if std::env::var("LINKDIR_ALLOW_UPDATE_INSTALL")
+    if std::env::var("LOUNT_ALLOW_UPDATE_INSTALL")
         .ok()
         .as_deref()
         == Some("1")
@@ -721,17 +721,17 @@ mod tests {
     #[test]
     fn sha256sums_finds_named_file() {
         let sums = "\
-abc  LinkDir_0.1.4_android.apk
+abc  Lount_0.1.4_android.apk
 def *SHA256SUMS
 # comment
-0123456789abcdef  dist/LinkDir_0.1.4_amd64.deb
+0123456789abcdef  dist/Lount_0.1.4_amd64.deb
 ";
         assert_eq!(
-            sha256_for_file(sums, "LinkDir_0.1.4_android.apk").as_deref(),
+            sha256_for_file(sums, "Lount_0.1.4_android.apk").as_deref(),
             Some("abc")
         );
         assert_eq!(
-            sha256_for_file(sums, "LinkDir_0.1.4_amd64.deb").as_deref(),
+            sha256_for_file(sums, "Lount_0.1.4_amd64.deb").as_deref(),
             Some("0123456789abcdef")
         );
         assert_eq!(sha256_for_file(sums, "missing.apk"), None);

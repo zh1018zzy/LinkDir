@@ -1,0 +1,25 @@
+[package]
+name = "lount-mount"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "Lount 系统盘挂载"
+
+[dependencies]
+lount-core.workspace = true
+lount-proto.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+winfsp = "0.13"
+
+[target.'cfg(windows)'.build-dependencies]
+winfsp = "0.13"
+
+[target.'cfg(all(unix, not(any(target_os = "android", target_os = "ios"))))'.dependencies]
+fuser = "0.23"
+libc = "0.2"

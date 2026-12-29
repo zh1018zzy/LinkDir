@@ -4,7 +4,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 APK_DIR="$ROOT/apps/desktop/src-tauri/gen/android/app/build/outputs/apk"
-KEYSTORE="${ANDROID_KEYSTORE_PATH:-${RUNNER_TEMP:-/tmp}/linkdir-android-release.jks}"
+KEYSTORE="${ANDROID_KEYSTORE_PATH:-${RUNNER_TEMP:-/tmp}/lount-android-release.jks}"
 STORE_PASSWORD="${ANDROID_KEYSTORE_PASSWORD:-${ANDROID_KEY_PASSWORD:-}}"
 
 if [[ -z "${ANDROID_HOME:-}" ]]; then

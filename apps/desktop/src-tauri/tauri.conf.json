@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "LinkDir",
+  "productName": "Lount",
   "version": "0.1.4",
-  "identifier": "app.linkdir.desktop",
+  "identifier": "app.lount.desktop",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:1420",
@@ -28,7 +28,7 @@
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IERENzYzRkQyQTMzRDYxQ0IKUldUTFlUMmowajkyM2JRQ1BydUlRREJPc2xXbTdpV25XSE9mTnBWaG1ZbzduVDZ5eDhuNXVGcWkK",
       "endpoints": [
-        "https://github.com/zh1018zzy/LinkDir/releases/latest/download/latest.json"
+        "https://github.com/zh1018zzy/Lount/releases/latest/download/latest.json"
       ],
       "windows": {
         "installMode": "passive"

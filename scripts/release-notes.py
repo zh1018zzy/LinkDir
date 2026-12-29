@@ -47,6 +47,14 @@ def main() -> int:
         return 1
 
     print(notes)
+    print()
+    print("## Code signing policy")
+    print()
+    print(
+        "Free code signing provided by SignPath.io, certificate by SignPath Foundation. "
+        "See https://github.com/zh1018zzy/Lount/blob/main/docs/code-signing-policy.md "
+        "and https://github.com/zh1018zzy/Lount/blob/main/docs/privacy.md."
+    )
     return 0
 
 

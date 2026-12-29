@@ -5,7 +5,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 ANDROID="$ROOT/apps/desktop/src-tauri/gen/android"
 GRADLE="$ANDROID/app/build.gradle.kts"
-KEYSTORE="${ANDROID_KEYSTORE_PATH:-${RUNNER_TEMP:-/tmp}/linkdir-android-release.jks}"
+KEYSTORE="${ANDROID_KEYSTORE_PATH:-${RUNNER_TEMP:-/tmp}/lount-android-release.jks}"
 
 if [[ ! -d "$ANDROID/app" ]]; then
   echo "Android project is missing: $ANDROID" >&2

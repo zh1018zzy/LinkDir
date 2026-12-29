@@ -14,11 +14,11 @@ if [[ -d "$ANDROID/app/src/main" ]]; then
     cp -R "$ANDROID_ICONS/." "$ANDROID/app/src/main/res/"
     echo "applied Android launcher icons"
   fi
-  DEST="$ANDROID/app/src/main/java/app/linkdir/desktop"
+  DEST="$ANDROID/app/src/main/java/app/lount/desktop"
   mkdir -p "$DEST"
   cp "$MOBILE/android/"*.kt "$DEST/"
-  # 正式包默认开启 minify。Rust 按名字调用 LinkDirHost，必须留下这些类和方法。
-  cp "$MOBILE/android/proguard-linkdir.pro" "$ANDROID/app/proguard-linkdir.pro"
+  # 正式包默认开启 minify。Rust 按名字调用 LountHost，必须留下这些类和方法。
+  cp "$MOBILE/android/proguard-lount.pro" "$ANDROID/app/proguard-lount.pro"
   echo "applied Android JNI keep rules"
   MANIFEST="$ANDROID/app/src/main/AndroidManifest.xml"
   python3 - "$MANIFEST" <<'PY'
@@ -46,11 +46,11 @@ for permission in permissions:
             f'    <uses-permission android:name="{permission}" />\n    <application',
             1,
         )
-if "LinkDirDocumentsProvider" not in text:
+if "LountDocumentsProvider" not in text:
     provider = """
         <provider
-            android:name=".LinkDirDocumentsProvider"
-            android:authorities="app.linkdir.desktop.documents"
+            android:name=".LountDocumentsProvider"
+            android:authorities="app.lount.desktop.documents"
             android:exported="true"
             android:grantUriPermissions="true"
             android:permission="android.permission.MANAGE_DOCUMENTS">
@@ -60,11 +60,11 @@ if "LinkDirDocumentsProvider" not in text:
         </provider>
 """
     text = text.replace("</application>", provider + "\n    </application>", 1)
-if "LinkDirOpenProvider" not in text:
+if "LountOpenProvider" not in text:
     opener = """
         <provider
-            android:name=".LinkDirOpenProvider"
-            android:authorities="app.linkdir.desktop.open"
+            android:name=".LountOpenProvider"
+            android:authorities="app.lount.desktop.open"
             android:exported="false"
             android:grantUriPermissions="true" />
 """
@@ -93,25 +93,25 @@ elif "application/vnd.android.package-archive" not in text:
     </queries>""",
         1,
     )
-if "LinkDirShareService" not in text:
+if "LountShareService" not in text:
     service = """
         <service
-            android:name=".LinkDirShareService"
+            android:name=".LountShareService"
             android:exported="false"
             android:foregroundServiceType="dataSync"
             android:stopWithTask="false" />
         <activity
-            android:name=".LinkDirFolderPickerActivity"
+            android:name=".LountFolderPickerActivity"
             android:exported="false"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
         <activity
-            android:name=".LinkDirPermissionActivity"
+            android:name=".LountPermissionActivity"
             android:exported="false"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 """
     text = text.replace("</application>", service + "\n    </application>", 1)
-if 'android:name=".LinkDirApp"' not in text:
-    text = text.replace("<application", '<application\n        android:name=".LinkDirApp"', 1)
+if 'android:name=".LountApp"' not in text:
+    text = text.replace("<application", '<application\n        android:name=".LountApp"', 1)
 if "android:requestLegacyExternalStorage" not in text:
     text = text.replace("<application", '<application\n        android:requestLegacyExternalStorage="true"', 1)
 path.write_text(text, encoding="utf-8")
@@ -126,14 +126,14 @@ if [[ -d "$IOS" ]]; then
     cp "$IOS_ICONS/"*.png "$IOS_SET/"
     echo "applied iOS app icons"
   fi
-  DEST="$IOS/LinkDirFileProvider"
+  DEST="$IOS/LountFileProvider"
   mkdir -p "$DEST"
-  cp "$MOBILE/ios/LinkDirFileProvider.swift" "$DEST/"
+  cp "$MOBILE/ios/LountFileProvider.swift" "$DEST/"
   cp "$MOBILE/ios/Info.plist" "$DEST/"
   python3 - "$IOS" <<'PY'
 import pathlib, sys
 root = pathlib.Path(sys.argv[1])
-group = "group.app.linkdir.desktop"
+group = "group.app.lount.desktop"
 entitlements = f"""<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -145,7 +145,7 @@ entitlements = f"""<?xml version="1.0" encoding="UTF-8"?>
 </dict>
 </plist>
 """
-(root / "LinkDirFileProvider" / "LinkDirFileProvider.entitlements").write_text(entitlements, encoding="utf-8")
+(root / "LountFileProvider" / "LountFileProvider.entitlements").write_text(entitlements, encoding="utf-8")
 for path in root.rglob("*.entitlements"):
     text = path.read_text(encoding="utf-8")
     if group in text:
@@ -161,24 +161,24 @@ for path in root.rglob("*.entitlements"):
 project = root / "project.yml"
 if project.exists():
     text = project.read_text(encoding="utf-8")
-    if "LinkDirFileProvider:" not in text:
+    if "LountFileProvider:" not in text:
         text += """
-  LinkDirFileProvider:
+  LountFileProvider:
     type: app-extension
     platform: iOS
     sources:
-      - path: LinkDirFileProvider
+      - path: LountFileProvider
     info:
-      path: LinkDirFileProvider/Info.plist
+      path: LountFileProvider/Info.plist
     entitlements:
-      path: LinkDirFileProvider/LinkDirFileProvider.entitlements
+      path: LountFileProvider/LountFileProvider.entitlements
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: app.linkdir.desktop.fileprovider
-        PRODUCT_NAME: LinkDirFileProvider
+        PRODUCT_BUNDLE_IDENTIFIER: app.lount.desktop.fileprovider
+        PRODUCT_NAME: LountFileProvider
         IPHONEOS_DEPLOYMENT_TARGET: "16.0"
-        INFOPLIST_FILE: LinkDirFileProvider/Info.plist
-        CODE_SIGN_ENTITLEMENTS: LinkDirFileProvider/LinkDirFileProvider.entitlements
+        INFOPLIST_FILE: LountFileProvider/Info.plist
+        CODE_SIGN_ENTITLEMENTS: LountFileProvider/LountFileProvider.entitlements
         LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks"
         LIBRARY_SEARCH_PATHS:
           - $(inherited)
@@ -191,7 +191,7 @@ if project.exists():
       - sdk: Network.framework
       - sdk: Security.framework
       - sdk: libresolv.tbd
-      - framework: liblinkdir_mobile.a
+      - framework: liblount_mobile.a
         embed: false
 """
         # 把扩展嵌进主应用。
@@ -199,9 +199,9 @@ if project.exists():
         start = text.find(marker)
         needle = "    dependencies:\n"
         index = text.find(needle, start if start != -1 else 0)
-        if index != -1 and "target: LinkDirFileProvider" not in text:
+        if index != -1 and "target: LountFileProvider" not in text:
             insert_at = index + len(needle)
-            text = text[:insert_at] + "      - target: LinkDirFileProvider\n        embed: true\n" + text[insert_at:]
+            text = text[:insert_at] + "      - target: LountFileProvider\n        embed: true\n" + text[insert_at:]
         # 主应用最终链接 libapp.a 时，Xcode 不会自动带上 Rust 依赖需要的系统库。
         start = text.find(marker)
         index = text.find(needle, start if start != -1 else 0)
@@ -237,11 +237,11 @@ if project.exists():
         )
         project.write_text(text, encoding="utf-8")
 PY
-  MOBILE_LIB="$ROOT/target/aarch64-apple-ios/release/liblinkdir_mobile.a"
+  MOBILE_LIB="$ROOT/target/aarch64-apple-ios/release/liblount_mobile.a"
   if [[ -f "$MOBILE_LIB" ]]; then
     for CONFIG in debug release; do
       mkdir -p "$IOS/Externals/arm64/$CONFIG"
-      cp "$MOBILE_LIB" "$IOS/Externals/arm64/$CONFIG/liblinkdir_mobile.a"
+      cp "$MOBILE_LIB" "$IOS/Externals/arm64/$CONFIG/liblount_mobile.a"
     done
   fi
   if command -v xcodegen >/dev/null 2>&1 && [[ -f "$IOS/project.yml" ]]; then
