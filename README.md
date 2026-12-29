@@ -1,6 +1,6 @@
 # Lount
 
-Share a folder you can mount anywhere.
+Share a folder. Use it anywhere.
 
 中文名莲匣。Lount 取自 Lotus（莲）和 mount（挂载）。把一台设备上的文件夹共享出去，另一台电脑或手机打开它。文件留在共享端，打开时再读取，不会先整份复制过去。
 
