@@ -61,11 +61,12 @@ pub fn mount_unix(share: Arc<RemoteShare>, mountpoint: &str) -> Result<UnixMount
     std::fs::create_dir_all(mountpoint)
         .map_err(|err| MountError::Message(format!("mkdir_mount_failed:{mountpoint}: {err}")))?;
 
+    let writable = share.writable;
     let fs = RemoteFs::new(share);
     let mut config = Config::default();
     config.mount_options = vec![
         MountOption::FSName("lount".into()),
-        if share.writable {
+        if writable {
             MountOption::RW
         } else {
             MountOption::RO
