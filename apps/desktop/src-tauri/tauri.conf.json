@@ -28,6 +28,7 @@
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IERENzYzRkQyQTMzRDYxQ0IKUldUTFlUMmowajkyM2JRQ1BydUlRREJPc2xXbTdpV25XSE9mTnBWaG1ZbzduVDZ5eDhuNXVGcWkK",
       "endpoints": [
+        "https://gitee.com/hpclib/Lount/releases/download/latest/latest.json",
         "https://github.com/zh1018zzy/Lount/releases/latest/download/latest.json"
       ],
       "windows": {

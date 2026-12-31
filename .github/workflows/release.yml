@@ -487,6 +487,8 @@ jobs:
     runs-on: ubuntu-22.04
     permissions:
       contents: write
+    env:
+      GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -524,3 +526,9 @@ jobs:
               --notes-file release-notes.md \
               dist-artifacts/*
           fi
+
+      - name: Mirror release to Gitee
+        if: env.GITEE_TOKEN != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 ./scripts/sync-gitee-release.py "${GITHUB_REF_NAME}" --gitee-manifest

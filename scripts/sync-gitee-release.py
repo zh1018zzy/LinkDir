@@ -1,0 +1,242 @@
+#!/usr/bin/env python3
+"""将 GitHub Release 及其编译产物镜像到 Gitee Release。
+
+用法：
+  GITEE_TOKEN=<私人令牌> python3 scripts/sync-gitee-release.py v0.1.5
+  GITEE_TOKEN=<私人令牌> python3 scripts/sync-gitee-release.py          # 同步 GitHub 最新 release
+  python3 scripts/sync-gitee-release.py v0.1.5 --dry-run                # 只列出将上传的文件
+
+令牌在 Gitee「设置 → 私人令牌」生成，需要 projects 权限；仓库需为公开，
+否则匿名下载 Release 附件会返回 403。
+
+Gitee 免费仓库限制：单个附件不超过 100MB，仓库附件总量不超过 1GB
+（推荐项目 5GB / GVP 20GB）。超过上限的文件会被跳过并给出提示。
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import pathlib
+import sys
+import tempfile
+import urllib.error
+import urllib.parse
+import urllib.request
+import uuid
+
+GITHUB_API = "https://api.github.com"
+GITEE_API = "https://gitee.com/api/v5"
+DEFAULT_GH_REPO = "zh1018zzy/Lount"
+DEFAULT_GITEE_REPO = "hpclib/Lount"
+DEFAULT_MAX_ASSET_MB = 100
+DOWNLOAD_TIMEOUT = 600
+UPLOAD_TIMEOUT = 1800
+
+
+class SyncError(RuntimeError):
+    pass
+
+
+def log(message: str) -> None:
+    print(message, flush=True)
+
+
+def http_json(method: str, url: str, *, headers: dict[str, str] | None = None,
+              data: bytes | None = None, timeout: int = 60):
+    hdrs = {"Accept": "application/json", "User-Agent": "Lount-Release-Sync"}
+    hdrs.update(headers or {})
+    req = urllib.request.Request(url, data=data, headers=hdrs, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            raw = resp.read()
+            return json.loads(raw.decode("utf-8")) if raw else None
+    except urllib.error.HTTPError as exc:
+        body = exc.read()[:1500].decode("utf-8", "replace")
+        raise SyncError(f"{method} {url} -> HTTP {exc.code}: {body}") from None
+    except urllib.error.URLError as exc:
+        raise SyncError(f"{method} {url} -> {exc.reason}") from None
+
+
+def gitee_json(method: str, path: str, token: str, fields: dict[str, str] | None = None):
+    sep = "&" if "?" in path else "?"
+    url = f"{GITEE_API}{path}{sep}access_token={urllib.parse.quote(token)}"
+    data = urllib.parse.urlencode(fields or {}).encode("utf-8") if fields else None
+    return http_json(
+        method,
+        url,
+        headers={"Content-Type": "application/x-www-form-urlencoded"} if data else None,
+        data=data,
+    )
+
+
+def fetch_github_release(gh_repo: str, tag: str | None):
+    headers = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}
+    gh_token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
+    if gh_token:
+        headers["Authorization"] = f"Bearer {gh_token}"
+    if tag:
+        url = f"{GITHUB_API}/repos/{gh_repo}/releases/tags/{urllib.parse.quote(tag)}"
+    else:
+        url = f"{GITHUB_API}/repos/{gh_repo}/releases/latest"
+    return http_json("GET", url, headers=headers)
+
+
+def gitee_repo_path(owner: str, repo: str, token: str) -> str:
+    """取 Gitee 仓库真实的 path（大小写可能与 git remote 不同）。"""
+    info = gitee_json("GET", f"/repos/{owner}/{repo}", token)
+    return info.get("path") or repo
+
+
+def download_file(url: str, dest: pathlib.Path) -> None:
+    req = urllib.request.Request(url, headers={"User-Agent": "Lount-Release-Sync"})
+    try:
+        with urllib.request.urlopen(req, timeout=DOWNLOAD_TIMEOUT) as resp, dest.open("wb") as out:
+            while True:
+                chunk = resp.read(1024 * 1024)
+                if not chunk:
+                    break
+                out.write(chunk)
+    except Exception as exc:
+        raise SyncError(f"下载失败 {url}: {exc}") from None
+
+
+def upload_attachment(token: str, owner: str, repo: str, release_id: int, path: pathlib.Path) -> None:
+    boundary = "----LountGitee" + uuid.uuid4().hex
+    name = path.name
+    ctype = "application/octet-stream"
+    body = (
+        f"--{boundary}\r\n"
+        f'Content-Disposition: form-data; name="access_token"\r\n\r\n'
+        f"{token}\r\n"
+        f"--{boundary}\r\n"
+        f'Content-Disposition: form-data; name="file"; filename="{name}"\r\n'
+        f"Content-Type: {ctype}\r\n\r\n"
+    ).encode("utf-8")
+    body += path.read_bytes()
+    body += f"\r\n--{boundary}--\r\n".encode("utf-8")
+
+    url = f"{GITEE_API}/repos/{owner}/{repo}/releases/{release_id}/attach_files"
+    req = urllib.request.Request(
+        url,
+        data=body,
+        headers={
+            "Content-Type": f"multipart/form-data; boundary={boundary}",
+            "Accept": "application/json",
+            "User-Agent": "Lount-Release-Sync",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=UPLOAD_TIMEOUT) as resp:
+            result = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        detail = exc.read()[:1500].decode("utf-8", "replace")
+        raise SyncError(f"上传 {name} -> HTTP {exc.code}: {detail}") from None
+    except Exception as exc:
+        raise SyncError(f"上传 {name} 失败: {exc}") from None
+    if isinstance(result, dict) and result.get("message"):
+        raise SyncError(f"上传 {name} 被拒绝: {result['message']}")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Mirror a GitHub Release to Gitee")
+    parser.add_argument("tag", nargs="?", help="Release tag, e.g. v0.1.5 (default: latest)")
+    parser.add_argument("--gh-repo", default=DEFAULT_GH_REPO)
+    parser.add_argument("--gitee-repo", default=DEFAULT_GITEE_REPO, help="owner/repo on Gitee")
+    parser.add_argument("--token", default=os.environ.get("GITEE_TOKEN"), help="Gitee private token")
+    parser.add_argument("--max-asset-mb", type=int, default=DEFAULT_MAX_ASSET_MB)
+    parser.add_argument("--skip", action="append", default=[], help="asset name to skip (repeatable)")
+    parser.add_argument("--gitee-manifest", action="store_true",
+                        help="rewrite latest.json download URLs to Gitee")
+    parser.add_argument("--dry-run", action="store_true")
+    args = parser.parse_args()
+
+    try:
+        release = fetch_github_release(args.gh_repo, args.tag)
+    except SyncError as exc:
+        log(f"读取 GitHub Release 失败: {exc}")
+        return 1
+
+    tag = release["tag_name"]
+    assets = [a for a in release.get("assets", []) if a["name"] not in args.skip]
+    total_mb = sum(a["size"] for a in assets) / (1024 * 1024)
+    log(f"GitHub: {args.gh_repo}@{tag} | {len(assets)} 个资产 | 合计 {total_mb:.1f} MB")
+
+    if args.dry_run or not args.token:
+        for a in assets:
+            flag = "SKIP (>上限)" if a["size"] > args.max_asset_mb * 1024 * 1024 else "UPLOAD"
+            log(f"  [{flag}] {a['name']} ({a['size'] / (1024 * 1024):.1f} MB)")
+        if not args.token:
+            log("未提供 GITEE_TOKEN，仅预览。请设置环境变量后重试。")
+        return 0 if args.dry_run else 2
+
+    owner, repo = args.gitee_repo.split("/", 1)
+    token = args.token
+
+    try:
+        repo_path = gitee_repo_path(owner, repo, token)
+        existing = gitee_json("GET", f"/repos/{owner}/{repo}/releases", token) or []
+        found = next((r for r in existing if r.get("tag_name") == tag), None)
+
+        if found:
+            release_id = found["id"]
+            log(f"Gitee 已存在发行版 {tag} (id={release_id})，更新说明")
+            gitee_json("PATCH", f"/repos/{owner}/{repo}/releases/{release_id}", token,
+                       {"name": release.get("name") or tag, "body": release.get("body") or ""})
+        else:
+            created = gitee_json("POST", f"/repos/{owner}/{repo}/releases", token, {
+                "tag_name": tag,
+                "name": release.get("name") or tag,
+                "body": release.get("body") or "",
+                "target_commitish": "main",
+                "prerelease": "true" if release.get("prerelease") else "false",
+            })
+            release_id = created["id"]
+            log(f"已创建 Gitee 发行版 {tag} (id={release_id})")
+
+        attached = gitee_json("GET", f"/repos/{owner}/{repo}/releases/{release_id}/attach_files",
+                              token) or []
+        by_name = {item["name"]: item["id"] for item in attached}
+
+        prefix = f"https://gitee.com/{owner}/{repo_path}/releases/download/{tag}"
+        uploaded, skipped = 0, []
+        with tempfile.TemporaryDirectory(prefix="lount-gitee-") as tmp:
+            tmpdir = pathlib.Path(tmp)
+            for asset in assets:
+                name, size = asset["name"], asset["size"]
+                if size > args.max_asset_mb * 1024 * 1024:
+                    log(f"  [跳过] {name} ({size / (1024 * 1024):.1f} MB > {args.max_asset_mb} MB 上限)")
+                    skipped.append(name)
+                    continue
+                if name in by_name:
+                    gitee_json("DELETE",
+                               f"/repos/{owner}/{repo}/releases/{release_id}/attach_files/{by_name[name]}",
+                               token)
+                local = tmpdir / name
+                log(f"  [下载] {name} ({size / (1024 * 1024):.1f} MB)")
+                download_file(asset["browser_download_url"], local)
+                if args.gitee_manifest and name == "latest.json":
+                    manifest = json.loads(local.read_text(encoding="utf-8"))
+                    for platform in manifest.get("platforms", {}).values():
+                        url = platform.get("url", "")
+                        filename = url.rsplit("/", 1)[-1]
+                        platform["url"] = f"{prefix}/{filename}"
+                    local.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
+                                     encoding="utf-8")
+                    log("  [改写] latest.json 下载地址指向 Gitee")
+                log(f"  [上传] {name}")
+                upload_attachment(token, owner, repo, release_id, local)
+                uploaded += 1
+    except SyncError as exc:
+        log(f"同步失败: {exc}")
+        return 1
+
+    log(f"完成：上传 {uploaded} 个，跳过 {len(skipped)} 个 -> "
+        f"https://gitee.com/{owner}/{repo_path}/releases/tag/{tag}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
