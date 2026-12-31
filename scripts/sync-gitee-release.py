@@ -224,7 +224,8 @@ def main() -> int:
             release_id = found["id"]
             log(f"Gitee 已存在发行版 {tag} (id={release_id})，更新说明")
             gitee_json("PATCH", f"/repos/{owner}/{repo}/releases/{release_id}", token,
-                       {"name": release.get("name") or tag, "body": release.get("body") or ""})
+                       {"tag_name": tag, "name": release.get("name") or tag,
+                        "body": release.get("body") or ""})
         else:
             created = gitee_json("POST", f"/repos/{owner}/{repo}/releases", token, {
                 "tag_name": tag,
