@@ -5,6 +5,7 @@
 **/*.rs.bk
 .idea/
 .vscode/
+.workbuddy/
 *.pdb
 .DS_Store
 Thumbs.db

@@ -143,6 +143,8 @@ pub struct AccessSession {
     pub idle_secs: u64,
     pub write_paths: Vec<String>,
     pub lock_paths: Vec<String>,
+    /// 此刻以只读方式打开的路径（占用保护生效的文件）。
+    pub read_paths: Vec<String>,
 }
 
 /// 共享端全局会话表。局域网和跨网连接共用一份。
@@ -252,6 +254,11 @@ impl SessionTable {
         if let Some(session) = self.lock().sessions.get_mut(client_id) {
             session.last_seen = Instant::now();
         }
+    }
+
+    /// 该客户端是否还有未断开的连接。用于最后一条连接断开时清理租约和句柄。
+    pub fn has_connections(&self, client_id: &str) -> bool {
+        self.lock().sessions.contains_key(client_id)
     }
 
     pub fn snapshot(&self) -> Vec<LiveSessionView> {

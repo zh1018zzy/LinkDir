@@ -43,6 +43,7 @@
   "share.sessionMeta": "Connected {connected}, idle {idle}, {connections} connections",
   "share.writePaths": "Editing {paths}",
   "share.lockPaths": "Using {paths}",
+  "share.readPaths": "Reading {paths}",
   "share.none": "none",
   "share.kick": "Disconnect",
   "share.kickConfirm": "They will need to connect again. Disconnect?",

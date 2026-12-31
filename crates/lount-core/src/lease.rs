@@ -5,6 +5,7 @@
 
 use std::collections::HashMap;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -38,6 +39,9 @@ pub fn validate_client_id(client_id: &str) -> Result<()> {
 /// 共享端全局租约表。局域网和跨网连接共用一份。
 pub struct LeaseTable {
     inner: Mutex<LeaseInner>,
+    /// 只读占用保护：其他客户端以读方式打开某文件时，拒绝本客户端的写/删/改名。
+    /// 对应 Windows 挂载盘拿不到 LockFileEx 回调时的近似“软锁”，默认开启。
+    read_guard: AtomicBool,
 }
 
 struct LeaseInner {
@@ -67,7 +71,17 @@ impl LeaseTable {
                 handles: HashMap::new(),
                 writes: HashMap::new(),
             }),
+            read_guard: AtomicBool::new(true),
         }
+    }
+
+    /// 是否启用只读占用保护（默认开启）。
+    pub fn set_read_guard(&self, enabled: bool) {
+        self.read_guard.store(enabled, Ordering::SeqCst);
+    }
+
+    pub fn read_guard(&self) -> bool {
+        self.read_guard.load(Ordering::SeqCst)
     }
 
     /// 打开文件。写打开会申请租约；读打开可以和写者并存。
@@ -82,6 +96,9 @@ impl LeaseTable {
         let mut inner = self.lock();
         inner.sweep();
         inner.ensure_openable(root, path, write)?;
+        if write && self.read_guard() {
+            inner.deny_if_foreign_reader(client_id, path)?;
+        }
         if write {
             inner.acquire_write(client_id, path, ttl, false)?;
         }
@@ -151,6 +168,9 @@ impl LeaseTable {
                 Err(err)
             }
         })?;
+        if self.read_guard() {
+            inner.deny_if_foreign_reader(client_id, path)?;
+        }
         inner.acquire_write(client_id, path, ttl, true)
     }
 
@@ -158,6 +178,9 @@ impl LeaseTable {
     pub fn authorize_exclusive_path(&self, client_id: &str, path: &str) -> Result<()> {
         let mut inner = self.lock();
         inner.sweep();
+        if self.read_guard() {
+            inner.deny_if_foreign_reader(client_id, path)?;
+        }
         inner.deny_if_foreign_writer(client_id, path)
     }
 
@@ -186,6 +209,20 @@ impl LeaseTable {
     /// 清掉过期租约，让共享端本机或其他设备可以重新打开。
     pub fn sweep(&self) {
         self.lock().sweep();
+    }
+
+    /// 某个客户端当前以只读方式打开的路径（去重排序），供共享端界面展示占用情况。
+    pub fn read_paths_for(&self, client_id: &str) -> Vec<String> {
+        let inner = self.lock();
+        let mut paths: Vec<String> = inner
+            .handles
+            .values()
+            .filter(|handle| handle.client_id == client_id && !handle.write)
+            .map(|handle| handle.path.clone())
+            .collect();
+        paths.sort();
+        paths.dedup();
+        paths
     }
 
     /// 某个客户端当前仍有效的写租约路径。
@@ -322,6 +359,21 @@ impl LeaseInner {
         }
         Ok(())
     }
+
+    /// 其他客户端正以只读方式打开该文件时拒绝写入。同一客户端多句柄不互斥。
+    fn deny_if_foreign_reader(&self, client_id: &str, path: &str) -> Result<()> {
+        let busy = self
+            .handles
+            .values()
+            .any(|handle| !handle.write && handle.path == path && handle.client_id != client_id);
+        if busy {
+            return Err(CoreError::protocol(
+                ErrorCode::WouldBlock,
+                "文件正在被其他设备读取",
+            ));
+        }
+        Ok(())
+    }
 }
 
 fn locked_error() -> CoreError {
@@ -357,6 +409,58 @@ mod tests {
         assert_eq!(err.code(), ErrorCode::Locked);
         table.close("clienta", handle).unwrap();
         table.open(&root, "clientb", "note.txt", true, ttl).unwrap();
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn foreign_reader_blocks_write_until_read_closed() {
+        let root = temp_root();
+        let table = LeaseTable::new();
+        let ttl = Duration::from_secs(5);
+        assert!(table.read_guard(), "只读占用保护默认开启");
+        let read_handle = table.open(&root, "clienta", "note.txt", false, ttl).unwrap();
+        for err in [
+            table
+                .open(&root, "clientb", "note.txt", true, ttl)
+                .unwrap_err(),
+            table
+                .authorize_write(&root, "clientb", "note.txt", ttl)
+                .unwrap_err(),
+            table
+                .authorize_exclusive_path("clientb", "note.txt")
+                .unwrap_err(),
+        ] {
+            assert_eq!(err.code(), ErrorCode::WouldBlock);
+        }
+        assert_eq!(
+            table.read_paths_for("clienta"),
+            vec!["note.txt".to_string()]
+        );
+        assert!(table.read_paths_for("clientb").is_empty());
+        // 同一客户端（自己的读句柄）不挡自己的写。
+        let write_handle = table.open(&root, "clienta", "note.txt", true, ttl).unwrap();
+        table
+            .authorize_write(&root, "clienta", "note.txt", ttl)
+            .unwrap();
+        table.close("clienta", write_handle).unwrap();
+        table.close("clienta", read_handle).unwrap();
+        table
+            .authorize_write(&root, "clientb", "note.txt", ttl)
+            .unwrap();
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn read_guard_can_be_disabled() {
+        let root = temp_root();
+        let table = LeaseTable::new();
+        let ttl = Duration::from_secs(5);
+        let read_handle = table.open(&root, "clienta", "note.txt", false, ttl).unwrap();
+        table.set_read_guard(false);
+        table
+            .authorize_write(&root, "clientb", "note.txt", ttl)
+            .unwrap();
+        table.close("clienta", read_handle).unwrap();
         let _ = fs::remove_dir_all(root);
     }
 

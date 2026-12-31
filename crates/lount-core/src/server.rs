@@ -1,6 +1,7 @@
+use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use lount_proto::{
@@ -37,6 +38,25 @@ pub struct ShareConfig {
     pub range_locks: Arc<RangeLockTable>,
     pub sessions: Arc<SessionTable>,
     pub lease_ttl: Duration,
+    /// 同文件写请求的串行化锁，见 `WriteLocks`。
+    pub write_locks: Arc<WriteLocks>,
+    /// 只读占用保护：其他设备以读方式打开文件时，拒绝本端修改/删除/改名。
+    /// Windows 拿不到 LockFileEx 回调时的近似软锁，默认开启。
+    pub read_guard: bool,
+}
+
+/// 同一文件的写请求必须串行执行：客户端会把 1 MiB 缓冲拆成 4 个并发 Write 帧，
+/// 若不串行，前一块提交的新版本会让后一块的 `host_changed` 误判为共享端本机修改。
+#[derive(Default)]
+pub struct WriteLocks {
+    inner: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+}
+
+impl WriteLocks {
+    pub fn for_path(&self, path: &str) -> Arc<tokio::sync::Mutex<()>> {
+        let mut inner = self.inner.lock().expect("write locks mutex");
+        inner.entry(path.to_string()).or_default().clone()
+    }
 }
 
 impl ShareConfig {
@@ -58,6 +78,8 @@ impl ShareConfig {
             range_locks: Arc::new(RangeLockTable::new()),
             sessions: Arc::new(SessionTable::new()),
             lease_ttl: Duration::from_millis(DEFAULT_LEASE_TTL_MS),
+            write_locks: Arc::new(WriteLocks::default()),
+            read_guard: true,
         })
     }
 
@@ -73,6 +95,7 @@ impl ShareConfig {
             .map(|session| AccessSession {
                 write_paths: self.leases.write_paths_for(&session.client_id),
                 lock_paths: self.range_locks.paths_for(&session.client_id),
+                read_paths: self.leases.read_paths_for(&session.client_id),
                 client_id: session.client_id,
                 kind: session.kind,
                 name: session.name,
@@ -98,6 +121,7 @@ impl ShareConfig {
 
 /// 启动共享服务，直到进程退出。
 pub async fn serve(config: ShareConfig) -> Result<()> {
+    config.leases.set_read_guard(config.read_guard);
     let listener = TcpListener::bind(config.bind).await?;
     let local = listener.local_addr()?;
     info!("共享已监听 {local}，根目录 {}", config.root.display());
@@ -121,6 +145,7 @@ pub async fn serve(config: ShareConfig) -> Result<()> {
 pub async fn serve_on(
     config: ShareConfig,
 ) -> Result<(SocketAddr, tokio::task::JoinHandle<Result<()>>)> {
+    config.leases.set_read_guard(config.read_guard);
     let listener = TcpListener::bind(config.bind).await?;
     let local = listener.local_addr()?;
     let acceptor = config.tls.acceptor()?;
@@ -260,8 +285,15 @@ where
                 peer
             );
             let result =
-                serve_session(stream, Arc::clone(&config), client_id, guard.kick_notify()).await;
+                serve_session(stream, Arc::clone(&config), client_id.clone(), guard.kick_notify())
+                    .await;
             drop(guard);
+            // 最后一条连接断开后立刻释放该客户端的打开句柄、写租约和范围锁；
+            // 读句柄没有超时回收，不在这里清掉会让只读占用保护一直挡住其他设备。
+            if !config.sessions.has_connections(&client_id) {
+                config.leases.drop_client(&client_id);
+                config.range_locks.drop_client(&client_id);
+            }
             return result;
         }
         _ => {
@@ -330,6 +362,13 @@ where
     let lease_ttl = config.lease_ttl;
     let writable = config.writable;
     let client_id = client_id.to_string();
+    let write_guard = match &request.body {
+        Message::Write { path, .. } => match normalize_rel_path(path) {
+            Ok(path) => Some(config.write_locks.for_path(&path).lock_owned().await),
+            Err(_) => None,
+        },
+        _ => None,
+    };
     let result = tokio::task::spawn_blocking(move || {
         handle_fs(
             &root,
@@ -344,7 +383,9 @@ where
         )
     })
     .await
-    .map_err(|err| CoreError::Other(err.to_string()))?;
+    .map_err(|err| CoreError::Other(err.to_string()));
+    drop(write_guard);
+    let result = result?;
 
     match result {
         Ok((body, payload)) => {
@@ -436,9 +477,9 @@ fn handle_fs(
             reject_if_host_changed(root, leases, versions, &path)?;
             leases.authorize_write(root, client_id, &path, lease_ttl)?;
             versions.check_write(root, &path, None)?;
-            let written = fsops::write_range(root, &path, offset, truncate, &payload)?;
+            let (written, size) = fsops::write_range(root, &path, offset, truncate, &payload)?;
             versions.commit_remote(root, &path)?;
-            Ok((Message::WriteOk { written }, Vec::new()))
+            Ok((Message::WriteOk { written, size }, Vec::new()))
         }
         Message::Mkdir { path } => {
             let path = normalize_rel_path(&path)?;

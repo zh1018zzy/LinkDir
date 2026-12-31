@@ -442,13 +442,14 @@ fn session_fingerprint(sessions: &[AccessSession]) -> String {
         .iter()
         .map(|item| {
             format!(
-                "{}:{}:{}:{}:{}:{}",
+                "{}:{}:{}:{}:{}:{}:{}",
                 item.client_id,
                 item.kind,
                 item.connections,
                 item.path,
                 item.write_paths.join(","),
-                item.lock_paths.join(",")
+                item.lock_paths.join(","),
+                item.read_paths.join(",")
             )
         })
         .collect::<Vec<_>>()
@@ -469,7 +470,7 @@ fn print_sessions(sessions: &[AccessSession]) {
     );
     for item in sessions {
         println!(
-            "  {}  {}  {}  {}  {}s/{}s  {}  {}",
+            "  {}  {}  {}  {}  {}s/{}s  {}  {}  {}",
             short_id(&item.client_id),
             item.kind,
             item.name,
@@ -485,6 +486,11 @@ fn print_sessions(sessions: &[AccessSession]) {
                 "-".into()
             } else {
                 item.lock_paths.join(",")
+            },
+            if item.read_paths.is_empty() {
+                "-".into()
+            } else {
+                item.read_paths.join(",")
             }
         );
     }

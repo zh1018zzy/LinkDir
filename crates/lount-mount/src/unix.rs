@@ -574,6 +574,8 @@ impl Filesystem for RemoteFs {
                 WHOLE_FILE_END,
                 false,
             ));
+            // POSIX close 语义：把该句柄路径的写回缓冲落盘。
+            let _ = self.block_on(self.share.flush(&path));
         }
         reply.ok();
     }

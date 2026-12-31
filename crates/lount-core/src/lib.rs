@@ -9,6 +9,7 @@ pub mod link;
 pub mod net;
 pub mod path;
 pub mod range_lock;
+pub mod read_cache;
 pub mod remote;
 pub mod runtime;
 pub mod server;
@@ -17,6 +18,7 @@ mod tls;
 mod transport;
 pub mod version;
 pub mod volume;
+pub mod write_buffer;
 mod wan;
 
 pub use client::Client;

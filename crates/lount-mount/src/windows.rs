@@ -160,6 +160,9 @@ struct MountFs {
 /// 每个打开句柄一份上下文。路径在重命名后会更新。
 pub struct MountFile {
     path: Mutex<String>,
+    /// 打开/刷新时看到的元数据。写回调用本地推算的 size 回报 WinFsp，
+    /// 避免每次 64 KiB 写都额外发一次 stat。
+    info: Mutex<DirEntry>,
     is_dir: bool,
     write: bool,
     handle: Option<u64>,
@@ -167,9 +170,11 @@ pub struct MountFile {
 }
 
 impl MountFile {
-    fn new(path: String, is_dir: bool, write: bool, handle: Option<u64>) -> Self {
+    fn new(path: String, entry: DirEntry, write: bool, handle: Option<u64>) -> Self {
+        let is_dir = entry.is_dir;
         Self {
             path: Mutex::new(path),
+            info: Mutex::new(entry),
             is_dir,
             write,
             handle,
@@ -263,7 +268,7 @@ impl FileSystemContext for MountFs {
             Some(self.block_on(self.share.open(&path, write))?)
         };
         Self::fill_from_entry(file_info.as_mut(), &entry);
-        Ok(MountFile::new(path, entry.is_dir, write, handle))
+        Ok(MountFile::new(path, entry, write, handle))
     }
 
     fn close(&self, context: Self::FileContext) {
@@ -314,7 +319,7 @@ impl FileSystemContext for MountFs {
             }
         };
         Self::fill_from_entry(file_info.as_mut(), &entry);
-        Ok(MountFile::new(path, is_dir, !is_dir, handle))
+        Ok(MountFile::new(path, entry, !is_dir, handle))
     }
 
     fn get_file_info(
@@ -323,6 +328,7 @@ impl FileSystemContext for MountFs {
         file_info: &mut FileInfo,
     ) -> winfsp::Result<()> {
         let entry = self.block_on(self.share.stat(&context.path()))?;
+        *context.info.lock().expect("info mutex") = entry.clone();
         Self::fill_from_entry(file_info, &entry);
         Ok(())
     }
@@ -359,7 +365,7 @@ impl FileSystemContext for MountFs {
             return Err(FspError::NTSTATUS(STATUS_FILE_IS_A_DIRECTORY));
         }
         let path = context.path();
-        let mut entry = self.block_on(self.share.stat(&path))?;
+        let mut entry = context.info.lock().expect("info mutex").clone();
         let offset = if write_to_eof { entry.size } else { offset };
         let mut data = buffer;
         if constrained_io {
@@ -381,7 +387,9 @@ impl FileSystemContext for MountFs {
         } else {
             self.block_on(self.share.write_at(&path, offset, data))?
         };
-        entry = self.block_on(self.share.stat(&path))?;
+        // 写回缓冲可能尚未落盘，用本地推算的 size 回报 WinFsp，省掉尾部 stat。
+        entry.size = entry.size.max(offset.saturating_add(written as u64));
+        *context.info.lock().expect("info mutex") = entry.clone();
         Self::fill_from_entry(file_info, &entry);
         Ok(written)
     }
@@ -401,6 +409,7 @@ impl FileSystemContext for MountFs {
             self.block_on(self.share.truncate(&path, allocation_size))?;
         }
         let entry = self.block_on(self.share.stat(&path))?;
+        *context.info.lock().expect("info mutex") = entry.clone();
         Self::fill_from_entry(file_info, &entry);
         Ok(())
     }
@@ -414,12 +423,14 @@ impl FileSystemContext for MountFs {
     ) -> winfsp::Result<()> {
         if set_allocation_size {
             let entry = self.block_on(self.share.stat(&context.path()))?;
+            *context.info.lock().expect("info mutex") = entry.clone();
             Self::fill_from_entry(file_info, &entry);
             return Ok(());
         }
         let path = context.path();
         self.block_on(self.share.truncate(&path, new_size))?;
         let entry = self.block_on(self.share.stat(&path))?;
+        *context.info.lock().expect("info mutex") = entry.clone();
         Self::fill_from_entry(file_info, &entry);
         Ok(())
     }
@@ -484,7 +495,10 @@ impl FileSystemContext for MountFs {
         file_info: &mut FileInfo,
     ) -> winfsp::Result<()> {
         if let Some(context) = context {
+            // FlushFileBuffers / CloseHandle 把写回缓冲强制落盘，再回读真实元数据。
+            self.block_on(self.share.flush(&context.path()))?;
             let entry = self.block_on(self.share.stat(&context.path()))?;
+            *context.info.lock().expect("info mutex") = entry.clone();
             Self::fill_from_entry(file_info, &entry);
         }
         Ok(())
@@ -509,6 +523,7 @@ impl FileSystemContext for MountFs {
         file_info: &mut FileInfo,
     ) -> winfsp::Result<()> {
         let entry = self.block_on(self.share.stat(&context.path()))?;
+        *context.info.lock().expect("info mutex") = entry.clone();
         Self::fill_from_entry(file_info, &entry);
         Ok(())
     }

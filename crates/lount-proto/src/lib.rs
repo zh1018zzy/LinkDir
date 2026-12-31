@@ -86,6 +86,9 @@ pub enum Message {
     },
     WriteOk {
         written: u32,
+        /// 写入后文件大小，省去挂载端每次写后再 stat 一次。
+        #[serde(default)]
+        size: u64,
     },
     Mkdir {
         path: String,
@@ -245,7 +248,8 @@ pub enum ErrorCode {
     Locked,
     /// 文件版本已变化，当前写入基于过期内容。
     Conflict,
-    /// 非阻塞加锁失败，范围内已有冲突锁。
+    /// 非阻塞加锁失败，或文件正被其他设备以只读方式打开（稍后再试）；
+    /// 不是内容版本冲突，客户端不应因此保存冲突副本。
     WouldBlock,
     /// 共享码只允许读取，当前操作需要写入。
     ReadOnly,

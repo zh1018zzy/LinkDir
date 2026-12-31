@@ -43,6 +43,7 @@
   "share.sessionMeta": "已连接 {connected}，空闲 {idle}，{connections} 条连接",
   "share.writePaths": "正在改 {paths}",
   "share.lockPaths": "正在占用 {paths}",
+  "share.readPaths": "正在读取 {paths}",
   "share.none": "无",
   "share.kick": "断开",
   "share.kickConfirm": "断开后，对方需要重新连接。确定断开？",

@@ -24,6 +24,7 @@ interface AccessSession {
   idleSecs: number;
   writePaths: string[];
   lockPaths: string[];
+  readPaths: string[];
 }
 
 interface ShareStatus {
@@ -370,6 +371,9 @@ function renderSessions(sessions: AccessSession[]): string {
       }
       if (session.lockPaths.length) {
         details.push(t("share.lockPaths", { paths: escapeHtml(session.lockPaths.join("、")) }));
+      }
+      if (session.readPaths?.length) {
+        details.push(t("share.readPaths", { paths: escapeHtml(session.readPaths.join("、")) }));
       }
       return `
         <div class="session-item">
@@ -854,7 +858,7 @@ function renderMobile(status: AppStatus) {
           <img class="brand-mark" src="/logo.svg" alt="" width="44" height="44" />
           <div>
             ${renderBrandTitle()}
-            <p>${t("mobile.hint")}</p>
+            <p>${t("app.tagline")}</p>
           </div>
         </div>
         <div class="hero-side">

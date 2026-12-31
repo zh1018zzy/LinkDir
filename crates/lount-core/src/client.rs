@@ -359,7 +359,7 @@ impl Client {
         offset: u64,
         truncate: bool,
         data: &[u8],
-    ) -> Result<u32> {
+    ) -> Result<(u32, u64)> {
         match self
             .request(
                 Message::Write {
@@ -371,7 +371,7 @@ impl Client {
             )
             .await?
         {
-            (Message::WriteOk { written }, _) => Ok(written),
+            (Message::WriteOk { written, size }, _) => Ok((written, size)),
             other => unexpected(other.0),
         }
     }

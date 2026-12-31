@@ -91,14 +91,14 @@ pub fn read_range(root: &Path, rel: &str, offset: u64, len: u32) -> Result<(Vec<
     Ok((buf, eof))
 }
 
-/// 按范围写入。文件不存在时会创建。
+/// 按范围写入。文件不存在时会创建。返回写入字节数与写入后的文件大小。
 pub fn write_range(
     root: &Path,
     rel: &str,
     offset: u64,
     truncate: bool,
     data: &[u8],
-) -> Result<u32> {
+) -> Result<(u32, u64)> {
     if rel.is_empty() {
         return Err(CoreError::protocol(
             ErrorCode::InvalidPath,
@@ -134,7 +134,8 @@ pub fn write_range(
     file.seek(SeekFrom::Start(offset)).map_err(map_io)?;
     file.write_all(data).map_err(map_io)?;
     file.flush().map_err(map_io)?;
-    Ok(data.len() as u32)
+    let size = file.metadata().map_err(map_io)?.len();
+    Ok((data.len() as u32, size))
 }
 
 /// 创建空文件。已存在则报错。
