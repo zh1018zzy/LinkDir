@@ -39,7 +39,7 @@ GITEE_API = "https://gitee.com/api/v5"
 DEFAULT_GH_REPO = "zh1018zzy/Lount"
 DEFAULT_GITEE_REPO = "hpclib/Lount"
 DEFAULT_MAX_ASSET_MB = 100
-DOWNLOAD_TIMEOUT = 600
+DOWNLOAD_TIMEOUT = 1800
 UPLOAD_TIMEOUT = 600
 
 # 只镜像桌面/移动端安装包（含 updater 签名文件）；CLI 与 Linux 包不同步。
