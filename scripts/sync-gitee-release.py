@@ -2,9 +2,14 @@
 """将 GitHub Release 及其编译产物镜像到 Gitee Release。
 
 用法：
-  GITEE_TOKEN=<私人令牌> python3 scripts/sync-gitee-release.py v0.1.5
+  GITEE_TOKEN=<私人令牌> python3 scripts/sync-gitee-release.py v0.1.6
   GITEE_TOKEN=<私人令牌> python3 scripts/sync-gitee-release.py          # 同步 GitHub 最新 release
-  python3 scripts/sync-gitee-release.py v0.1.5 --dry-run                # 只列出将上传的文件
+  python3 scripts/sync-gitee-release.py v0.1.6 --dry-run                # 只列出将上传的文件
+  python3 scripts/sync-gitee-release.py v0.1.6 --all-assets             # 同步全部资产
+
+默认只同步 Windows / Android APK / macOS 安装包及 latest.json，CLI 与 Linux 包
+留在 GitHub；latest.json 中未同步的平台地址保留 GitHub。跨境上传不稳定时，
+latest.json 总是最后上传，避免 Gitee 出现"更新清单已指向新版但安装包缺失"。
 
 令牌在 Gitee「设置 → 私人令牌」生成，需要 projects 权限；仓库需为公开，
 否则匿名下载 Release 附件会返回 403。
@@ -19,6 +24,7 @@ import argparse
 import json
 import os
 import pathlib
+import re
 import shutil
 import sys
 import tempfile
@@ -35,6 +41,18 @@ DEFAULT_GITEE_REPO = "hpclib/Lount"
 DEFAULT_MAX_ASSET_MB = 100
 DOWNLOAD_TIMEOUT = 600
 UPLOAD_TIMEOUT = 600
+
+# 只镜像桌面/移动端安装包（含 updater 签名文件）；CLI 与 Linux 包不同步。
+INSTALLER_PATTERNS = [
+    re.compile(r"^Lount_\d+\.\d+\.\d+_x64-setup\.exe(\.sig)?$"),              # Windows
+    re.compile(r"^Lount_\d+\.\d+\.\d+_android\.apk$"),                        # Android
+    re.compile(r"^Lount_\d+\.\d+\.\d+_(aarch64|x64)\.dmg$"),                  # macOS dmg
+    re.compile(r"^Lount_\d+\.\d+\.\d+_(aarch64|x64)\.app\.tar\.gz(\.sig)?$"), # macOS updater
+]
+
+
+def is_installer(name: str) -> bool:
+    return name == "latest.json" or any(p.match(name) for p in INSTALLER_PATTERNS)
 
 
 class SyncError(RuntimeError):
@@ -143,8 +161,9 @@ def upload_attachment(token: str, owner: str, repo: str, release_id: int, path: 
 
 
 def verify_release(token: str, owner: str, repo: str, repo_path: str, release_id: int,
-                   tag: str, expected_names: list[str], gitee_manifest: bool) -> None:
-    """回查 Gitee：确认 latest.json 版本、附件齐全、下载地址指向 Gitee。"""
+                   tag: str, expected_names: list[str], gitee_manifest: bool,
+                   gh_repo: str = DEFAULT_GH_REPO) -> None:
+    """回查 Gitee：确认 latest.json 版本、附件齐全、平台地址指向正确。"""
     version = tag[1:] if tag.startswith("v") else tag
     manifest_url = f"https://gitee.com/{owner}/{repo_path}/releases/download/latest/latest.json"
     manifest = None
@@ -170,26 +189,42 @@ def verify_release(token: str, owner: str, repo: str, repo_path: str, release_id
         raise SyncError(f"确认失败：Gitee 缺少附件 {', '.join(missing)}")
 
     if gitee_manifest:
-        expected_prefix = f"https://gitee.com/{owner}/{repo_path}/releases/download/"
+        gitee_prefix = f"https://gitee.com/{owner}/{repo_path}/releases/download/"
+        gh_prefix = f"https://github.com/{gh_repo}/releases/download/"
         for platform, info in manifest.get("platforms", {}).items():
             url = info.get("url", "")
-            if not url.startswith(expected_prefix):
-                raise SyncError(f"确认失败：latest.json[{platform}] 下载地址未指向 Gitee: {url}")
+            filename = url.rsplit("/", 1)[-1]
+            if filename in names:
+                if not url.startswith(gitee_prefix):
+                    raise SyncError(f"确认失败：latest.json[{platform}] 应指向 Gitee: {url}")
+            elif not url.startswith(gh_prefix):
+                raise SyncError(f"确认失败：latest.json[{platform}] 未镜像到 Gitee，应保留 GitHub: {url}")
 
     log(f"确认通过：Gitee latest.json version={version}，{len(expected_names)} 个资产就位")
 
 
+def rewrite_manifest(manifest: dict, prefix: str, synced_names: set[str]) -> dict:
+    """只把已同步到 Gitee 的平台地址改写成 Gitee，其余保留 GitHub 原地址。"""
+    for platform, info in manifest.get("platforms", {}).items():
+        url = info.get("url", "")
+        filename = url.rsplit("/", 1)[-1]
+        if filename in synced_names:
+            info["url"] = f"{prefix}/{filename}"
+    return manifest
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Mirror a GitHub Release to Gitee")
-    parser.add_argument("tag", nargs="?", help="Release tag, e.g. v0.1.5 (default: latest)")
+    parser.add_argument("tag", nargs="?", help="Release tag, e.g. v0.1.6 (default: latest)")
     parser.add_argument("--gh-repo", default=DEFAULT_GH_REPO)
     parser.add_argument("--gitee-repo", default=DEFAULT_GITEE_REPO, help="owner/repo on Gitee")
     parser.add_argument("--token", default=os.environ.get("GITEE_TOKEN"), help="Gitee private token")
     parser.add_argument("--max-asset-mb", type=int, default=DEFAULT_MAX_ASSET_MB)
     parser.add_argument("--skip", action="append", default=[], help="asset name to skip (repeatable)")
+    parser.add_argument("--all-assets", action="store_true", help="mirror all assets, not only installers")
     parser.add_argument("--artifacts-dir", help="local build artifacts dir; reuse files instead of re-downloading")
     parser.add_argument("--gitee-manifest", action="store_true",
-                        help="rewrite latest.json download URLs to Gitee")
+                        help="rewrite synced platform URLs in latest.json to Gitee")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
 
@@ -200,9 +235,13 @@ def main() -> int:
         return 1
 
     tag = release["tag_name"]
-    assets = [a for a in release.get("assets", []) if a["name"] not in args.skip]
+    assets = [a for a in release.get("assets", [])
+              if a["name"] not in args.skip and (args.all_assets or is_installer(a["name"]))]
+    # latest.json 必须最后上传：上传中途失败时，Gitee 的下载清单不会提前指向缺失的安装包。
+    assets.sort(key=lambda a: a["name"] == "latest.json")
     total_mb = sum(a["size"] for a in assets) / (1024 * 1024)
-    log(f"GitHub: {args.gh_repo}@{tag} | {len(assets)} 个资产 | 合计 {total_mb:.1f} MB")
+    scope = "全部资产" if args.all_assets else "Win/APK/macOS 安装包 + latest.json"
+    log(f"GitHub: {args.gh_repo}@{tag} | {scope} | {len(assets)} 个资产 | 合计 {total_mb:.1f} MB")
 
     if args.dry_run or not args.token:
         for a in assets:
@@ -214,6 +253,8 @@ def main() -> int:
 
     owner, repo = args.gitee_repo.split("/", 1)
     token = args.token
+    created_release_id = None
+    uploaded_names: list[str] = []
 
     try:
         repo_path = gitee_repo_path(owner, repo, token)
@@ -235,6 +276,7 @@ def main() -> int:
                 "prerelease": "true" if release.get("prerelease") else "false",
             })
             release_id = created["id"]
+            created_release_id = release_id
             log(f"已创建 Gitee 发行版 {tag} (id={release_id})")
 
         attached = gitee_json("GET", f"/repos/{owner}/{repo}/releases/{release_id}/attach_files",
@@ -242,7 +284,7 @@ def main() -> int:
         by_name = {item["name"]: item["id"] for item in attached}
 
         prefix = f"https://gitee.com/{owner}/{repo_path}/releases/download/{tag}"
-        uploaded, uploaded_names, skipped = 0, [], []
+        uploaded, skipped = 0, []
         with tempfile.TemporaryDirectory(prefix="lount-gitee-") as tmp:
             tmpdir = pathlib.Path(tmp)
             for asset in assets:
@@ -272,22 +314,25 @@ def main() -> int:
                     download_file(asset["browser_download_url"], local)
                 if args.gitee_manifest and name == "latest.json":
                     manifest = json.loads(local.read_text(encoding="utf-8"))
-                    for platform in manifest.get("platforms", {}).values():
-                        url = platform.get("url", "")
-                        filename = url.rsplit("/", 1)[-1]
-                        platform["url"] = f"{prefix}/{filename}"
+                    rewrite_manifest(manifest, prefix, set(uploaded_names))
                     local.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
                                      encoding="utf-8")
-                    log("  [改写] latest.json 下载地址指向 Gitee")
+                    log("  [改写] latest.json 中已同步平台的下载地址指向 Gitee，其余保留 GitHub")
                 log(f"  [上传] {name}")
                 upload_attachment(token, owner, repo, release_id, local)
                 uploaded += 1
                 uploaded_names.append(name)
 
         verify_release(token, owner, repo, repo_path, release_id, tag,
-                       uploaded_names, args.gitee_manifest)
+                       uploaded_names, args.gitee_manifest, args.gh_repo)
     except SyncError as exc:
         log(f"同步失败: {exc}")
+        if created_release_id and "latest.json" not in uploaded_names:
+            try:
+                gitee_json("DELETE", f"/repos/{owner}/{repo}/releases/{created_release_id}", token)
+                log(f"已清理未完成的 Gitee 发行版 {tag} (id={created_release_id})，避免客户端读到半同步清单")
+            except SyncError as cleanup_exc:
+                log(f"清理失败，请手动删除 Gitee 发行版 {tag} (id={created_release_id}): {cleanup_exc}")
         return 1
 
     log(f"完成：上传 {uploaded} 个，跳过 {len(skipped)} 个 -> "
