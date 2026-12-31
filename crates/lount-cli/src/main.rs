@@ -613,17 +613,21 @@ async fn check_update() -> Result<()> {
     Ok(())
 }
 
+const UPDATE_MANIFESTS: &[&str] = &[
+    "https://gitee.com/hpclib/Lount/releases/download/latest/latest.json",
+    "https://github.com/zh1018zzy/Lount/releases/latest/download/latest.json",
+];
+
 async fn fetch_latest_version(client: &reqwest::Client) -> Result<String> {
-    if let Ok(response) = client
-        .get("https://github.com/zh1018zzy/Lount/releases/latest/download/latest.json")
-        .send()
-        .await
-    {
-        if response.status().is_success() {
-            let value: serde_json::Value = response.json().await?;
-            if let Some(version) = value.get("version").and_then(|item| item.as_str()) {
-                if !version.is_empty() {
-                    return Ok(version.to_string());
+    for url in UPDATE_MANIFESTS {
+        if let Ok(response) = client.get(*url).send().await {
+            if response.status().is_success() {
+                if let Ok(value) = response.json::<serde_json::Value>().await {
+                    if let Some(version) = value.get("version").and_then(|item| item.as_str()) {
+                        if !version.is_empty() {
+                            return Ok(version.to_string());
+                        }
+                    }
                 }
             }
         }
