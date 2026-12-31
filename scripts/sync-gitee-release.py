@@ -19,6 +19,7 @@ import argparse
 import json
 import os
 import pathlib
+import shutil
 import sys
 import tempfile
 import time
@@ -33,7 +34,7 @@ DEFAULT_GH_REPO = "zh1018zzy/Lount"
 DEFAULT_GITEE_REPO = "hpclib/Lount"
 DEFAULT_MAX_ASSET_MB = 100
 DOWNLOAD_TIMEOUT = 600
-UPLOAD_TIMEOUT = 1800
+UPLOAD_TIMEOUT = 600
 
 
 class SyncError(RuntimeError):
@@ -186,6 +187,7 @@ def main() -> int:
     parser.add_argument("--token", default=os.environ.get("GITEE_TOKEN"), help="Gitee private token")
     parser.add_argument("--max-asset-mb", type=int, default=DEFAULT_MAX_ASSET_MB)
     parser.add_argument("--skip", action="append", default=[], help="asset name to skip (repeatable)")
+    parser.add_argument("--artifacts-dir", help="local build artifacts dir; reuse files instead of re-downloading")
     parser.add_argument("--gitee-manifest", action="store_true",
                         help="rewrite latest.json download URLs to Gitee")
     parser.add_argument("--dry-run", action="store_true")
@@ -248,13 +250,25 @@ def main() -> int:
                     log(f"  [跳过] {name} ({size / (1024 * 1024):.1f} MB > {args.max_asset_mb} MB 上限)")
                     skipped.append(name)
                     continue
+                existing_asset = next((item for item in attached if item["name"] == name), None)
+                if (existing_asset and existing_asset.get("size") == size
+                        and not (args.gitee_manifest and name == "latest.json")):
+                    log(f"  [已存在] {name} ({size / (1024 * 1024):.1f} MB)")
+                    uploaded += 1
+                    uploaded_names.append(name)
+                    continue
                 if name in by_name:
                     gitee_json("DELETE",
                                f"/repos/{owner}/{repo}/releases/{release_id}/attach_files/{by_name[name]}",
                                token)
                 local = tmpdir / name
-                log(f"  [下载] {name} ({size / (1024 * 1024):.1f} MB)")
-                download_file(asset["browser_download_url"], local)
+                src = (pathlib.Path(args.artifacts_dir) / name) if args.artifacts_dir else None
+                if src and src.is_file() and src.stat().st_size == size:
+                    log(f"  [本地] {name} ({size / (1024 * 1024):.1f} MB)")
+                    shutil.copyfile(src, local)
+                else:
+                    log(f"  [下载] {name} ({size / (1024 * 1024):.1f} MB)")
+                    download_file(asset["browser_download_url"], local)
                 if args.gitee_manifest and name == "latest.json":
                     manifest = json.loads(local.read_text(encoding="utf-8"))
                     for platform in manifest.get("platforms", {}).values():
