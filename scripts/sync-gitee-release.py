@@ -21,6 +21,7 @@ import os
 import pathlib
 import sys
 import tempfile
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -61,7 +62,7 @@ def http_json(method: str, url: str, *, headers: dict[str, str] | None = None,
 
 def gitee_json(method: str, path: str, token: str, fields: dict[str, str] | None = None):
     sep = "&" if "?" in path else "?"
-    url = f"{GITEE_API}{path}{sep}access_token={urllib.parse.quote(token)}"
+    url = f"{GITEE_API}{path}{sep}access_token={urllib.parse.quote(token)}" if token else GITEE_API + path
     data = urllib.parse.urlencode(fields or {}).encode("utf-8") if fields else None
     return http_json(
         method,
@@ -140,6 +141,43 @@ def upload_attachment(token: str, owner: str, repo: str, release_id: int, path: 
         raise SyncError(f"上传 {name} 被拒绝: {result['message']}")
 
 
+def verify_release(token: str, owner: str, repo: str, repo_path: str, release_id: int,
+                   tag: str, expected_names: list[str], gitee_manifest: bool) -> None:
+    """回查 Gitee：确认 latest.json 版本、附件齐全、下载地址指向 Gitee。"""
+    version = tag[1:] if tag.startswith("v") else tag
+    manifest_url = f"https://gitee.com/{owner}/{repo_path}/releases/download/latest/latest.json"
+    manifest = None
+    for attempt in range(1, 4):
+        try:
+            req = urllib.request.Request(manifest_url, headers={"User-Agent": "Lount-Release-Sync"})
+            with urllib.request.urlopen(req, timeout=60) as resp:
+                manifest = json.loads(resp.read().decode("utf-8"))
+            if manifest.get("version") == version:
+                break
+        except Exception:
+            manifest = None
+        if attempt < 3:
+            time.sleep(5)
+    if not manifest or manifest.get("version") != version:
+        raise SyncError(f"确认失败：Gitee latest.json 未指向版本 {version}，客户端会读到旧版")
+
+    attached = gitee_json("GET", f"/repos/{owner}/{repo}/releases/{release_id}/attach_files",
+                          token) or []
+    names = {item["name"] for item in attached}
+    missing = sorted(set(expected_names) - names)
+    if missing:
+        raise SyncError(f"确认失败：Gitee 缺少附件 {', '.join(missing)}")
+
+    if gitee_manifest:
+        expected_prefix = f"https://gitee.com/{owner}/{repo_path}/releases/download/"
+        for platform, info in manifest.get("platforms", {}).items():
+            url = info.get("url", "")
+            if not url.startswith(expected_prefix):
+                raise SyncError(f"确认失败：latest.json[{platform}] 下载地址未指向 Gitee: {url}")
+
+    log(f"确认通过：Gitee latest.json version={version}，{len(expected_names)} 个资产就位")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Mirror a GitHub Release to Gitee")
     parser.add_argument("tag", nargs="?", help="Release tag, e.g. v0.1.5 (default: latest)")
@@ -201,7 +239,7 @@ def main() -> int:
         by_name = {item["name"]: item["id"] for item in attached}
 
         prefix = f"https://gitee.com/{owner}/{repo_path}/releases/download/{tag}"
-        uploaded, skipped = 0, []
+        uploaded, uploaded_names, skipped = 0, [], []
         with tempfile.TemporaryDirectory(prefix="lount-gitee-") as tmp:
             tmpdir = pathlib.Path(tmp)
             for asset in assets:
@@ -229,6 +267,10 @@ def main() -> int:
                 log(f"  [上传] {name}")
                 upload_attachment(token, owner, repo, release_id, local)
                 uploaded += 1
+                uploaded_names.append(name)
+
+        verify_release(token, owner, repo, repo_path, release_id, tag,
+                       uploaded_names, args.gitee_manifest)
     except SyncError as exc:
         log(f"同步失败: {exc}")
         return 1

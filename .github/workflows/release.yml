@@ -527,7 +527,7 @@ jobs:
               dist-artifacts/*
           fi
 
-      - name: Mirror release to Gitee
+      - name: Mirror and verify release on Gitee
         if: env.GITEE_TOKEN != ''
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
