@@ -40,7 +40,7 @@
 
 ## 安装
 
-从 [GitHub Releases](https://github.com/zh1018zzy/Lount/releases) 下载对应文件。每个桌面系统都有桌面安装包和命令行程序。桌面安装包只安装图形界面。查看、还原、清空回收站目前要用命令行程序。
+从 [Gitee Releases](https://gitee.com/hpclib/Lount/releases)（推荐国内下载，提供 Windows / Android / macOS 安装包）或 [GitHub Releases](https://github.com/zh1018zzy/Lount/releases)（全部文件，含命令行程序与 Linux 包）下载对应文件。每个桌面系统都有桌面安装包和命令行程序。桌面安装包只安装图形界面。查看、还原、清空回收站目前要用命令行程序。
 
 | 系统 | 桌面安装包 | 命令行程序 |
 | --- | --- | --- |

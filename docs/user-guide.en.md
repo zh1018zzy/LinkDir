@@ -40,7 +40,7 @@ Current packages are not code-signed for Windows or macOS (the Windows build is 
 
 ## Install
 
-Download the files for your system from [GitHub Releases](https://github.com/zh1018zzy/Lount/releases). Each desktop system has both a desktop package and a separate command-line program. The desktop package installs the app only. Listing, restoring, and emptying the trash currently need the command-line program.
+Download the files for your system from [Gitee Releases](https://gitee.com/hpclib/Lount/releases) (recommended in China; Windows / Android / macOS installers) or [GitHub Releases](https://github.com/zh1018zzy/Lount/releases) (all files, including the CLI and Linux packages). Each desktop system has both a desktop package and a separate command-line program. The desktop package installs the app only. Listing, restoring, and emptying the trash currently need the command-line program.
 
 | System | Desktop package | CLI binary |
 | --- | --- | --- |

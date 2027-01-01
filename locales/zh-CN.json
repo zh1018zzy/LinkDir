@@ -239,6 +239,6 @@
   "cli.connectInviteFailed": "无法连接 {invite}",
   "cli.updateLatest": "当前已是最新版本 {current}。",
   "cli.updateAvailable": "发现新版本 {latest}，当前是 {current}。",
-  "cli.updateDownload": "请到 https://github.com/zh1018zzy/Lount/releases 下载。桌面客户端也可以在窗口里直接更新。",
+  "cli.updateDownload": "请到 https://gitee.com/hpclib/Lount/releases（国内推荐）或 https://github.com/zh1018zzy/Lount/releases 下载。桌面客户端也可以在窗口里直接更新。",
   "cli.updateFailed": "无法检查更新"
 }
