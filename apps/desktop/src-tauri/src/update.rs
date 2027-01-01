@@ -1,4 +1,4 @@
-//! 检查 GitHub 发布并安装更新。
+//! 检查发布并安装更新：中文环境优先 Gitee，其他语言优先 GitHub，失败自动回退另一端。
 //!
 //! 桌面正式包走 Tauri 签名更新。Android 下载 APK 后交给系统安装。
 //! Linux 的 deb 安装会下载新的 deb。iPhone 只提示并打开发布页。
@@ -14,12 +14,90 @@ use tauri_plugin_updater::UpdaterExt;
 
 use crate::AppState;
 
-pub const RELEASES_PAGE: &str = "https://github.com/zh1018zzy/Lount/releases";
-const LATEST_JSON: &str =
+/// 更新清单很小，单次请求卡住时尽快放弃并切到另一源。
+const CHECK_CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
+const CHECK_REQUEST_TIMEOUT: Duration = Duration::from_secs(8);
+
+const GITEE_RELEASES_PAGE: &str = "https://gitee.com/hpclib/Lount/releases";
+const GITHUB_RELEASES_PAGE: &str = "https://github.com/zh1018zzy/Lount/releases";
+const GITEE_LATEST_JSON: &str =
+    "https://gitee.com/hpclib/Lount/releases/download/latest/latest.json";
+const GITHUB_LATEST_JSON: &str =
     "https://github.com/zh1018zzy/Lount/releases/latest/download/latest.json";
 const API_LATEST: &str = "https://api.github.com/repos/zh1018zzy/Lount/releases/latest";
-#[cfg(any(target_os = "android", target_os = "linux"))]
-const DOWNLOAD_PREFIX: &str = "https://github.com/zh1018zzy/Lount/releases/download";
+const GITEE_DOWNLOAD_PREFIX: &str = "https://gitee.com/hpclib/Lount/releases/download";
+const GITHUB_DOWNLOAD_PREFIX: &str = "https://github.com/zh1018zzy/Lount/releases/download";
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum UpdateSource {
+    Gitee,
+    #[default]
+    GitHub,
+}
+
+impl UpdateSource {
+    fn releases_page(self) -> &'static str {
+        match self {
+            UpdateSource::Gitee => GITEE_RELEASES_PAGE,
+            UpdateSource::GitHub => GITHUB_RELEASES_PAGE,
+        }
+    }
+
+    #[cfg_attr(
+        not(any(target_os = "android", target_os = "linux")),
+        allow(dead_code)
+    )]
+    fn download_prefix(self) -> &'static str {
+        match self {
+            UpdateSource::Gitee => GITEE_DOWNLOAD_PREFIX,
+            UpdateSource::GitHub => GITHUB_DOWNLOAD_PREFIX,
+        }
+    }
+}
+
+/// 中文界面优先 Gitee，其余优先 GitHub；`LOUNT_UPDATE_SOURCE` 可强制指定。
+fn source_choice(locale: &str, override_value: Option<&str>) -> UpdateSource {
+    if let Some(value) = override_value {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "gitee" => return UpdateSource::Gitee,
+            "github" => return UpdateSource::GitHub,
+            _ => {}
+        }
+    }
+    if locale.trim().to_ascii_lowercase().starts_with("zh") {
+        UpdateSource::Gitee
+    } else {
+        UpdateSource::GitHub
+    }
+}
+
+fn preferred_source(locale: &str) -> UpdateSource {
+    let override_value = std::env::var("LOUNT_UPDATE_SOURCE").ok();
+    source_choice(locale, override_value.as_deref())
+}
+
+/// 更新清单按首选源在前排列，另一端作为回退。
+fn manifest_order(preferred: UpdateSource) -> [(&'static str, UpdateSource); 2] {
+    match preferred {
+        UpdateSource::Gitee => [
+            (GITEE_LATEST_JSON, UpdateSource::Gitee),
+            (GITHUB_LATEST_JSON, UpdateSource::GitHub),
+        ],
+        UpdateSource::GitHub => [
+            (GITHUB_LATEST_JSON, UpdateSource::GitHub),
+            (GITEE_LATEST_JSON, UpdateSource::Gitee),
+        ],
+    }
+}
+
+fn app_preferred_source(state: &AppState) -> UpdateSource {
+    let locale = state
+        .locale
+        .lock()
+        .map(|value| value.clone())
+        .unwrap_or_else(|_| crate::i18n::detect_locale());
+    preferred_source(&locale)
+}
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -37,6 +115,7 @@ pub struct UpdateCheck {
     pub notes: String,
     pub can_install: bool,
     pub install_kind: String,
+    pub release_url: String,
 }
 
 #[derive(Clone, Serialize)]
@@ -79,6 +158,8 @@ struct ReleaseMeta {
     notes: String,
     #[cfg_attr(not(any(target_os = "android", target_os = "linux")), allow(dead_code))]
     assets: Vec<ReleaseAsset>,
+    #[cfg_attr(not(any(target_os = "android", target_os = "linux")), allow(dead_code))]
+    source: UpdateSource,
 }
 
 #[cfg_attr(not(any(target_os = "android", target_os = "linux")), allow(dead_code))]
@@ -115,7 +196,8 @@ pub fn is_newer(current: &str, latest: &str) -> bool {
 
 pub async fn check(app: &AppHandle, state: &AppState) -> Result<UpdateCheck, String> {
     let current = current_version();
-    let meta = fetch_release_meta().await?;
+    let preferred = app_preferred_source(state);
+    let meta = fetch_release_meta(preferred).await?;
     let available = is_newer(&current, &meta.version);
     if !available {
         clear_pending(state);
@@ -126,9 +208,11 @@ pub async fn check(app: &AppHandle, state: &AppState) -> Result<UpdateCheck, Str
             notes: meta.notes,
             can_install: false,
             install_kind: "none".into(),
+            release_url: meta.source.releases_page().into(),
         });
     }
 
+    let release_url = meta.source.releases_page().to_string();
     let (can_install, install_kind) = prepare_pending(app, state, &meta).await?;
     Ok(UpdateCheck {
         current_version: current,
@@ -137,6 +221,7 @@ pub async fn check(app: &AppHandle, state: &AppState) -> Result<UpdateCheck, Str
         notes: meta.notes,
         can_install,
         install_kind,
+        release_url,
     })
 }
 
@@ -173,6 +258,7 @@ async fn prepare_pending(
     meta: &ReleaseMeta,
 ) -> Result<(bool, String), String> {
     clear_pending(state);
+    // 后续下载/跳转都跟着真正拿到清单的源走（meta.source），避免再次请求已经失败的那一端。
 
     #[cfg(target_os = "ios")]
     {
@@ -180,7 +266,7 @@ async fn prepare_pending(
         store_package(
             state,
             PackageUpdate {
-                url: RELEASES_PAGE.into(),
+                url: meta.source.releases_page().into(),
                 sha256: String::new(),
                 file_name: String::new(),
                 action: PackageAction::OpenPage,
@@ -211,7 +297,7 @@ async fn prepare_pending(
             store_package(
                 state,
                 PackageUpdate {
-                    url: RELEASES_PAGE.into(),
+                    url: meta.source.releases_page().into(),
                     sha256: String::new(),
                     file_name: String::new(),
                     action: PackageAction::OpenPage,
@@ -219,8 +305,18 @@ async fn prepare_pending(
             )?;
             return Ok((false, "browser".into()));
         }
-        match app.updater() {
-            Ok(updater) => match updater.check().await {
+        // 端点顺序跟随实际可用的清单源，Tauri updater 会依次尝试，首个有效清单生效。
+        let endpoints: Vec<tauri::Url> = manifest_order(meta.source)
+            .into_iter()
+            .filter_map(|(url, _)| tauri::Url::parse(url).ok())
+            .collect();
+        let updater = app
+            .updater_builder()
+            .endpoints(endpoints)
+            .ok()
+            .and_then(|builder| builder.build().ok());
+        if let Some(updater) = updater {
+            match updater.check().await {
                 Ok(Some(update)) => {
                     *state
                         .pending_desktop_update
@@ -234,13 +330,12 @@ async fn prepare_pending(
                 Err(err) => {
                     let _ = err;
                 }
-            },
-            Err(_) => {}
+            }
         }
         store_package(
             state,
             PackageUpdate {
-                url: RELEASES_PAGE.into(),
+                url: meta.source.releases_page().into(),
                 sha256: String::new(),
                 file_name: String::new(),
                 action: PackageAction::OpenPage,
@@ -298,11 +393,12 @@ async fn install_package(
 
     match package.action {
         PackageAction::OpenPage => {
-            crate::open_external_url(RELEASES_PAGE).map_err(|err| format!("open_url_failed:{err}"))
+            crate::open_external_url(&package.url).map_err(|err| format!("open_url_failed:{err}"))
         }
         PackageAction::AndroidApk | PackageAction::LinuxDeb | PackageAction::LinuxRpm => {
             if !install_supported() {
-                return crate::open_external_url(RELEASES_PAGE)
+                let page = app_preferred_source(state).releases_page();
+                return crate::open_external_url(page)
                     .map_err(|err| format!("open_url_failed:{err}"));
             }
             let dir = update_dir(app)?;
@@ -320,25 +416,44 @@ async fn install_package(
     }
 }
 
-async fn fetch_release_meta() -> Result<ReleaseMeta, String> {
-    if let Ok(mut meta) = fetch_latest_json().await {
-        if !meta.version.is_empty() {
-            if meta.assets.is_empty() {
-                if let Ok(api) = fetch_github_api().await {
-                    meta.assets = api.assets;
-                    if meta.notes.is_empty() {
-                        meta.notes = api.notes;
+async fn fetch_release_meta(preferred: UpdateSource) -> Result<ReleaseMeta, String> {
+    fetch_release_meta_order(&manifest_order(preferred)).await
+}
+
+/// 按给定顺序尝试清单地址，第一个有效结果生效；全失败时退回 GitHub API。
+async fn fetch_release_meta_order(order: &[(&str, UpdateSource)]) -> Result<ReleaseMeta, String> {
+    for &(url, source) in order {
+        if let Ok(meta) = fetch_latest_json(url, source).await {
+            if meta.version.is_empty() {
+                continue;
+            }
+            // 只有需要资产清单的平台才额外查 GitHub API：Android 走 Gitee 时
+            // 可以直接拼 Gitee 下载地址，不必再等一次容易超时的 GitHub 请求。
+            #[cfg(any(target_os = "android", target_os = "linux"))]
+            let meta = {
+                let mut meta = meta;
+                #[cfg(target_os = "android")]
+                let wants_assets = source == UpdateSource::GitHub;
+                #[cfg(target_os = "linux")]
+                let wants_assets = true;
+                if wants_assets && meta.assets.is_empty() {
+                    if let Ok(api) = fetch_github_api().await {
+                        meta.assets = api.assets;
+                        if meta.notes.is_empty() {
+                            meta.notes = api.notes;
+                        }
                     }
                 }
-            }
+                meta
+            };
             return Ok(meta);
         }
     }
     fetch_github_api().await
 }
 
-async fn fetch_latest_json() -> Result<ReleaseMeta, String> {
-    let value = http_json(LATEST_JSON).await?;
+async fn fetch_latest_json(url: &str, source: UpdateSource) -> Result<ReleaseMeta, String> {
+    let value = http_json(url).await?;
     let version = value
         .get("version")
         .and_then(|item| item.as_str())
@@ -353,6 +468,7 @@ async fn fetch_latest_json() -> Result<ReleaseMeta, String> {
         version,
         notes,
         assets: Vec::new(),
+        source,
     })
 }
 
@@ -393,6 +509,7 @@ async fn fetch_github_api() -> Result<ReleaseMeta, String> {
         version,
         notes,
         assets,
+        source: UpdateSource::GitHub,
     })
 }
 
@@ -430,19 +547,43 @@ async fn package_from_release(
     file_name: &str,
     action: PackageAction,
 ) -> Result<PackageUpdate, String> {
-    let url = meta
-        .assets
-        .iter()
-        .find(|asset| asset.name == file_name)
-        .map(|asset| asset.url.clone())
-        .unwrap_or_else(|| format!("{DOWNLOAD_PREFIX}/v{version}/{file_name}"));
-    let sums_url = meta
-        .assets
-        .iter()
-        .find(|asset| asset.name == "SHA256SUMS")
-        .map(|asset| asset.url.clone())
-        .unwrap_or_else(|| format!("{DOWNLOAD_PREFIX}/v{version}/SHA256SUMS"));
-    let sums = http_text(&sums_url).await.unwrap_or_default();
+    // Gitee 只镜像了 Android APK；Linux 包始终从 GitHub 下载。
+    let gitee_mirror =
+        meta.source == UpdateSource::Gitee && matches!(action, PackageAction::AndroidApk);
+    let prefix = if gitee_mirror {
+        UpdateSource::Gitee.download_prefix()
+    } else {
+        UpdateSource::GitHub.download_prefix()
+    };
+    let url = if gitee_mirror {
+        format!("{prefix}/v{version}/{file_name}")
+    } else {
+        meta.assets
+            .iter()
+            .find(|asset| asset.name == file_name)
+            .map(|asset| asset.url.clone())
+            .unwrap_or_else(|| format!("{prefix}/v{version}/{file_name}"))
+    };
+    let sums = if gitee_mirror {
+        match http_text(&format!("{prefix}/v{version}/SHA256SUMS")).await {
+            Ok(text) if !text.trim().is_empty() => text,
+            // 旧版本或镜像漏传校验文件时回 GitHub 取，不因为校验缺失挡住更新。
+            _ => http_text(&format!(
+                "{}/v{version}/SHA256SUMS",
+                UpdateSource::GitHub.download_prefix()
+            ))
+            .await
+            .unwrap_or_default(),
+        }
+    } else {
+        let sums_url = meta
+            .assets
+            .iter()
+            .find(|asset| asset.name == "SHA256SUMS")
+            .map(|asset| asset.url.clone())
+            .unwrap_or_else(|| format!("{prefix}/v{version}/SHA256SUMS"));
+        http_text(&sums_url).await.unwrap_or_default()
+    };
     let sha256 = sha256_for_file(&sums, file_name).unwrap_or_default();
     Ok(PackageUpdate {
         url,
@@ -554,7 +695,8 @@ async fn http_text(url: &str) -> Result<String, String> {
 fn check_client() -> Result<reqwest::Client, String> {
     reqwest::Client::builder()
         .user_agent(format!("Lount/{}", current_version()))
-        .timeout(Duration::from_secs(20))
+        .connect_timeout(CHECK_CONNECT_TIMEOUT)
+        .timeout(CHECK_REQUEST_TIMEOUT)
         .build()
         .map_err(|err| format!("update_check_failed:{err}"))
 }
@@ -735,5 +877,192 @@ def *SHA256SUMS
             Some("0123456789abcdef")
         );
         assert_eq!(sha256_for_file(sums, "missing.apk"), None);
+    }
+
+    #[test]
+    fn update_source_follows_language() {
+        assert_eq!(source_choice("zh-CN", None), UpdateSource::Gitee);
+        assert_eq!(source_choice("zh-TW", None), UpdateSource::Gitee);
+        assert_eq!(source_choice("en", None), UpdateSource::GitHub);
+        assert_eq!(source_choice("en-US", None), UpdateSource::GitHub);
+        assert_eq!(source_choice("ja-JP", None), UpdateSource::GitHub);
+    }
+
+    #[test]
+    fn update_source_can_be_overridden() {
+        assert_eq!(
+            source_choice("en", Some("gitee")),
+            UpdateSource::Gitee
+        );
+        assert_eq!(
+            source_choice("zh-CN", Some(" GitHub ")),
+            UpdateSource::GitHub
+        );
+        assert_eq!(source_choice("zh-CN", Some("other")), UpdateSource::Gitee);
+    }
+
+    #[test]
+    fn manifest_order_falls_back_to_other_host() {
+        let gitee_first = manifest_order(UpdateSource::Gitee);
+        assert_eq!(gitee_first[0].1, UpdateSource::Gitee);
+        assert_eq!(gitee_first[1].1, UpdateSource::GitHub);
+        assert_eq!(gitee_first[0].0, GITEE_LATEST_JSON);
+
+        let github_first = manifest_order(UpdateSource::GitHub);
+        assert_eq!(github_first[0].1, UpdateSource::GitHub);
+        assert_eq!(github_first[1].1, UpdateSource::Gitee);
+        assert_eq!(github_first[0].0, GITHUB_LATEST_JSON);
+    }
+
+    #[test]
+    fn release_page_matches_source() {
+        assert_eq!(
+            UpdateSource::Gitee.releases_page(),
+            "https://gitee.com/hpclib/Lount/releases"
+        );
+        assert_eq!(
+            UpdateSource::GitHub.releases_page(),
+            "https://github.com/zh1018zzy/Lount/releases"
+        );
+    }
+
+    // 以下测试会访问真实网络，默认忽略；用
+    // `cargo test -p lount-desktop --lib -- --ignored --nocapture --test-threads=1` 运行。
+    const DEAD_MANIFEST: &str = "http://127.0.0.1:9/latest.json";
+
+    async fn github_manifest_with_retry() -> ReleaseMeta {
+        let mut last_error = String::new();
+        for attempt in 1..=3 {
+            match fetch_latest_json(GITHUB_LATEST_JSON, UpdateSource::GitHub).await {
+                Ok(meta) if !meta.version.is_empty() => return meta,
+                Ok(_) => last_error = "版本为空".into(),
+                Err(err) => last_error = err,
+            }
+            println!("GitHub 清单第 {attempt} 次失败: {last_error}");
+        }
+        panic!("GitHub 清单连续 3 次不可用: {last_error}");
+    }
+
+    #[tokio::test]
+    #[ignore = "真实网络"]
+    async fn real_network_chinese_prefers_gitee() {
+        let meta = fetch_release_meta(UpdateSource::Gitee)
+            .await
+            .expect("中文首选应能读到 Gitee 清单");
+        println!(
+            "[真实网络] 中文首选 -> source={:?} version={}",
+            meta.source, meta.version
+        );
+        assert_eq!(meta.source, UpdateSource::Gitee);
+        assert!(!meta.version.is_empty());
+    }
+
+    #[tokio::test]
+    #[ignore = "真实网络"]
+    async fn real_network_github_manifest() {
+        let meta = github_manifest_with_retry().await;
+        println!(
+            "[真实网络] GitHub 清单 -> source={:?} version={}",
+            meta.source, meta.version
+        );
+        assert_eq!(meta.source, UpdateSource::GitHub);
+        assert!(!meta.version.is_empty());
+    }
+
+    #[tokio::test]
+    #[ignore = "真实网络"]
+    async fn real_network_english_prefers_github() {
+        let mut last = String::new();
+        for attempt in 1..=3 {
+            match fetch_release_meta(UpdateSource::GitHub).await {
+                Ok(meta) if meta.source == UpdateSource::GitHub && !meta.version.is_empty() => {
+                    println!(
+                        "[真实网络] 英文首选 -> source={:?} version={}",
+                        meta.source, meta.version
+                    );
+                    return;
+                }
+                Ok(meta) => last = format!("回落到 {:?}（version={}）", meta.source, meta.version),
+                Err(err) => last = err,
+            }
+            println!("[真实网络] 第 {attempt} 次未命中 GitHub: {last}");
+        }
+        panic!("英文首选连续 3 次未由 GitHub 提供清单: {last}");
+    }
+
+    #[tokio::test]
+    #[ignore = "真实网络"]
+    async fn real_network_falls_back_to_github() {
+        let order = [
+            (DEAD_MANIFEST, UpdateSource::Gitee),
+            (GITHUB_LATEST_JSON, UpdateSource::GitHub),
+        ];
+        let mut last = String::new();
+        for attempt in 1..=3 {
+            match fetch_release_meta_order(&order).await {
+                Ok(meta) if meta.source == UpdateSource::GitHub && !meta.version.is_empty() => {
+                    println!(
+                        "[真实网络] Gitee 不可达 -> 回退 GitHub 成功: version={}",
+                        meta.version
+                    );
+                    return;
+                }
+                Ok(meta) => last = format!("source={:?} version={}", meta.source, meta.version),
+                Err(err) => last = err,
+            }
+            println!("[真实网络] 第 {attempt} 次回退 GitHub 未成功: {last}");
+        }
+        panic!("Gitee 不可达时回退 GitHub 失败: {last}");
+    }
+
+    #[tokio::test]
+    #[ignore = "耗时约 8 秒：验证无响应清单请求在超时上限内放弃"]
+    async fn hanging_manifest_gives_up_at_request_timeout() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("绑定本地监听");
+        let addr = listener.local_addr().expect("本地地址");
+        let server = tokio::spawn(async move {
+            let mut held = Vec::new();
+            loop {
+                match listener.accept().await {
+                    // 接受连接但不返回任何响应，模拟卡死的更新源。
+                    Ok((stream, _)) => held.push(stream),
+                    Err(_) => break,
+                }
+            }
+        });
+        let url = format!("http://{addr}/latest.json");
+        let started = std::time::Instant::now();
+        let result = fetch_latest_json(&url, UpdateSource::Gitee).await;
+        let elapsed = started.elapsed();
+        server.abort();
+        println!(
+            "[超时验证] 无响应端点耗时 {:?}，结果 {:?}",
+            elapsed,
+            result.as_ref().map(|meta| meta.version.as_str())
+        );
+        assert!(result.is_err(), "无响应端点应返回错误");
+        assert!(
+            elapsed >= Duration::from_secs(7) && elapsed < Duration::from_secs(11),
+            "应在 8 秒总超时附近放弃，实际 {elapsed:?}"
+        );
+    }
+
+    #[tokio::test]
+    #[ignore = "真实网络"]
+    async fn real_network_falls_back_to_gitee() {
+        let meta = fetch_release_meta_order(&[
+            (DEAD_MANIFEST, UpdateSource::GitHub),
+            (GITEE_LATEST_JSON, UpdateSource::Gitee),
+        ])
+        .await
+        .expect("回退 Gitee 应成功");
+        println!(
+            "[真实网络] GitHub 不可达 -> 回退 Gitee 成功: source={:?} version={}",
+            meta.source, meta.version
+        );
+        assert_eq!(meta.source, UpdateSource::Gitee);
+        assert!(!meta.version.is_empty());
     }
 }

@@ -31,7 +31,7 @@ Share a folder. Use it anywhere.
 
 ## 发布
 
-安装包发布在 [Gitee Releases](https://gitee.com/hpclib/Lount/releases)（推荐国内下载，提供 Windows / Android / macOS 安装包）和 [GitHub Releases](https://github.com/zh1018zzy/Lount/releases)（全部文件，含命令行程序与 Linux 包）。每一版的更新内容和修复内容见 [CHANGELOG.md](CHANGELOG.md)，文件名和安装步骤见使用手册的“安装”一节。
+安装包发布在 [Gitee Releases](https://gitee.com/hpclib/Lount/releases)（国内优先，提供 Windows / Android / macOS 安装包）和 [GitHub Releases](https://github.com/zh1018zzy/Lount/releases)（海外优先，全部文件，含命令行程序与 Linux 包）。每一版的更新内容和修复内容见 [CHANGELOG.md](CHANGELOG.md)，文件名和安装步骤见使用手册的“安装”一节。
 
 Windows 发布包优先走 [SignPath Foundation](https://signpath.org/) 免费签名。申请和仓库配置见 [docs/signpath-setup.md](docs/signpath-setup.md)。签名政策见 [Code signing policy](docs/code-signing-policy.md)，隐私说明见 [Privacy policy](docs/privacy.md)。SignPath 通过后，Windows 上显示的发布者是 SignPath Foundation。
 

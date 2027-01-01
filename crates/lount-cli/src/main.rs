@@ -588,11 +588,15 @@ async fn connect(raw: &str) -> Result<Client> {
     Ok(client)
 }
 
+const UPDATE_CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
+const UPDATE_REQUEST_TIMEOUT: Duration = Duration::from_secs(8);
+
 async fn check_update() -> Result<()> {
     let current = env!("CARGO_PKG_VERSION");
     let client = reqwest::Client::builder()
         .user_agent(format!("Lount/{current}"))
-        .timeout(std::time::Duration::from_secs(20))
+        .connect_timeout(UPDATE_CONNECT_TIMEOUT)
+        .timeout(UPDATE_REQUEST_TIMEOUT)
         .build()?;
     let latest = fetch_latest_version(&client).await?;
     if is_newer_version(current, &latest) {
@@ -613,14 +617,31 @@ async fn check_update() -> Result<()> {
     Ok(())
 }
 
-const UPDATE_MANIFESTS: &[&str] = &[
-    "https://gitee.com/hpclib/Lount/releases/download/latest/latest.json",
-    "https://github.com/zh1018zzy/Lount/releases/latest/download/latest.json",
-];
+const GITEE_MANIFEST: &str =
+    "https://gitee.com/hpclib/Lount/releases/download/latest/latest.json";
+const GITHUB_MANIFEST: &str =
+    "https://github.com/zh1018zzy/Lount/releases/latest/download/latest.json";
+
+/// 中文环境或 `LOUNT_UPDATE_SOURCE=gitee` 时优先 Gitee，其余优先 GitHub，失败回退另一端。
+fn update_manifests() -> [&'static str; 2] {
+    let prefer_gitee = match std::env::var("LOUNT_UPDATE_SOURCE") {
+        Ok(value) => match value.trim().to_ascii_lowercase().as_str() {
+            "gitee" => true,
+            "github" => false,
+            _ => i18n::locale().starts_with("zh"),
+        },
+        Err(_) => i18n::locale().starts_with("zh"),
+    };
+    if prefer_gitee {
+        [GITEE_MANIFEST, GITHUB_MANIFEST]
+    } else {
+        [GITHUB_MANIFEST, GITEE_MANIFEST]
+    }
+}
 
 async fn fetch_latest_version(client: &reqwest::Client) -> Result<String> {
-    for url in UPDATE_MANIFESTS {
-        if let Ok(response) = client.get(*url).send().await {
+    for url in update_manifests() {
+        if let Ok(response) = client.get(url).send().await {
             if response.status().is_success() {
                 if let Ok(value) = response.json::<serde_json::Value>().await {
                     if let Some(version) = value.get("version").and_then(|item| item.as_str()) {

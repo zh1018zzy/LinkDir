@@ -79,6 +79,7 @@ interface UpdateCheck {
   notes: string;
   canInstall: boolean;
   installKind: string;
+  releaseUrl: string;
 }
 
 interface DownloadEvent {
@@ -1445,7 +1446,7 @@ async function installAvailableUpdate() {
   }
   if (!state.update.canInstall) {
     try {
-      await invoke("open_url", { url: "https://github.com/zh1018zzy/Lount/releases" });
+      await invoke("open_url", { url: state.update.releaseUrl });
     } catch (error) {
       setBackendError(error);
       render(await currentStatus());

@@ -7,9 +7,10 @@
   python3 scripts/sync-gitee-release.py v0.1.6 --dry-run                # 只列出将上传的文件
   python3 scripts/sync-gitee-release.py v0.1.6 --all-assets             # 同步全部资产
 
-默认只同步 Windows / Android APK / macOS 安装包及 latest.json，CLI 与 Linux 包
-留在 GitHub；latest.json 中未同步的平台地址保留 GitHub。跨境上传不稳定时，
-latest.json 总是最后上传，避免 Gitee 出现"更新清单已指向新版但安装包缺失"。
+默认只同步 Windows / Android APK / macOS 安装包、SHA256SUMS 及 latest.json，CLI 与 Linux 包
+留在 GitHub；latest.json 中未同步的平台地址保留 GitHub。SHA256SUMS 一并镜像，客户端从
+Gitee 下载 Android 安装包时也能直接从 Gitee 校验。跨境上传不稳定时，latest.json 总是
+最后上传，避免 Gitee 出现"更新清单已指向新版但安装包缺失"。
 
 令牌在 Gitee「设置 → 私人令牌」生成，需要 projects 权限；仓库需为公开，
 否则匿名下载 Release 附件会返回 403。
@@ -48,6 +49,7 @@ INSTALLER_PATTERNS = [
     re.compile(r"^Lount_\d+\.\d+\.\d+_android\.apk$"),                        # Android
     re.compile(r"^Lount_\d+\.\d+\.\d+_(aarch64|x64)\.dmg$"),                  # macOS dmg
     re.compile(r"^Lount_\d+\.\d+\.\d+_(aarch64|x64)\.app\.tar\.gz(\.sig)?$"), # macOS updater
+    re.compile(r"^SHA256SUMS$"),                                              # 下载校验文件
 ]
 
 

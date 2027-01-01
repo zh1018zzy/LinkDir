@@ -330,11 +330,13 @@ async fn install_app_update(
 
 #[tauri::command]
 fn open_url(url: String) -> Result<(), String> {
-    const ALLOWED: [&str; 4] = [
+    const ALLOWED: [&str; 6] = [
         "https://github.com/winfsp/winfsp",
         "https://github.com/SnowflakePowered/winfsp-rs",
         "https://github.com/zh1018zzy/Lount/releases",
         "https://github.com/zh1018zzy/Lount/releases/latest",
+        "https://gitee.com/hpclib/Lount/releases",
+        "https://gitee.com/hpclib/Lount/releases/latest",
     ];
     if !ALLOWED.contains(&url.as_str()) {
         return Err("url_not_allowed".into());

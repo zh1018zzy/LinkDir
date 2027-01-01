@@ -239,6 +239,6 @@
   "cli.connectInviteFailed": "Could not connect to {invite}",
   "cli.updateLatest": "Already on the latest version {current}.",
   "cli.updateAvailable": "Version {latest} is available. This copy is {current}.",
-  "cli.updateDownload": "Download it from https://gitee.com/hpclib/Lount/releases (recommended in China) or https://github.com/zh1018zzy/Lount/releases. The desktop app can also update itself.",
+  "cli.updateDownload": "Download it from https://github.com/zh1018zzy/Lount/releases (or https://gitee.com/hpclib/Lount/releases in China). The desktop app can also update itself.",
   "cli.updateFailed": "Could not check for updates"
 }

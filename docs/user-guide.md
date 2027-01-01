@@ -40,7 +40,7 @@
 
 ## 安装
 
-从 [Gitee Releases](https://gitee.com/hpclib/Lount/releases)（推荐国内下载，提供 Windows / Android / macOS 安装包）或 [GitHub Releases](https://github.com/zh1018zzy/Lount/releases)（全部文件，含命令行程序与 Linux 包）下载对应文件。每个桌面系统都有桌面安装包和命令行程序。桌面安装包只安装图形界面。查看、还原、清空回收站目前要用命令行程序。
+从 [Gitee Releases](https://gitee.com/hpclib/Lount/releases)（国内优先，提供 Windows / Android / macOS 安装包）或 [GitHub Releases](https://github.com/zh1018zzy/Lount/releases)（海外优先，全部文件，含命令行程序与 Linux 包）下载对应文件。每个桌面系统都有桌面安装包和命令行程序。桌面安装包只安装图形界面。查看、还原、清空回收站目前要用命令行程序。
 
 | 系统 | 桌面安装包 | 命令行程序 |
 | --- | --- | --- |
@@ -74,7 +74,7 @@ sudo dnf install fuse3
 
 ## 更新
 
-桌面端、Android 和 iPhone 打开后会检查 GitHub 上的最新版本。窗口底部可以看到当前版本，也可以点“检查更新”。
+桌面端、Android 和 iPhone 打开后会检查最新版本：中文界面优先查 Gitee，其他语言优先查 GitHub，连不上时自动改查另一个源。窗口底部可以看到当前版本，也可以点“检查更新”。
 
 - Windows、macOS，以及 Linux 的 AppImage：确认后会下载并安装，然后重新打开莲匣
 - Linux 如果是用 `.deb` 或 `.rpm` 安装的：会下载对应的新安装包并打开它

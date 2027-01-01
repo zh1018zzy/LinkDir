@@ -40,7 +40,7 @@ Current packages are not code-signed for Windows or macOS (the Windows build is 
 
 ## Install
 
-Download the files for your system from [Gitee Releases](https://gitee.com/hpclib/Lount/releases) (recommended in China; Windows / Android / macOS installers) or [GitHub Releases](https://github.com/zh1018zzy/Lount/releases) (all files, including the CLI and Linux packages). Each desktop system has both a desktop package and a separate command-line program. The desktop package installs the app only. Listing, restoring, and emptying the trash currently need the command-line program.
+Download the files for your system from [GitHub Releases](https://github.com/zh1018zzy/Lount/releases) (recommended outside China; all files, including the CLI and Linux packages) or [Gitee Releases](https://gitee.com/hpclib/Lount/releases) (recommended in China; Windows / Android / macOS installers). Each desktop system has both a desktop package and a separate command-line program. The desktop package installs the app only. Listing, restoring, and emptying the trash currently need the command-line program.
 
 | System | Desktop package | CLI binary |
 | --- | --- | --- |
@@ -74,7 +74,7 @@ Later commands in this guide use `lount`. On Windows, if you did not rename the 
 
 ## Updates
 
-The desktop app, Android, and iPhone check GitHub for the latest version after opening. The current version is shown at the bottom of the window, and you can tap Check for updates.
+The desktop app, Android, and iPhone check for the latest version after opening: Chinese interfaces try Gitee first, other languages try GitHub first, and the other host is used automatically if the first one is unreachable. The current version is shown at the bottom of the window, and you can tap Check for updates.
 
 - Windows, macOS, and the Linux AppImage: after you confirm, the app downloads, installs, and reopens
 - Linux installed from a `.deb` or `.rpm`: the app downloads the matching new package and opens it
