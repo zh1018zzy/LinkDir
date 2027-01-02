@@ -242,13 +242,23 @@ impl ReadCache {
         }
         self.lock().stats.misses += 1;
         if !sequential {
-            return vec![FetchPlan {
-                offset,
-                len: len as u32,
-                block_start: None,
-                want_len: len,
-                want_offset: 0,
-            }];
+            // 非顺序读同样按块拆分：挂载端可能一次请求数 MiB（例如 Windows 读
+            // 大文件），而服务端单次 read_range 只接受一个块大小以内的长度。
+            let mut plans = Vec::new();
+            let mut cursor = offset;
+            let end = offset.saturating_add(len as u64);
+            while cursor < end {
+                let chunk = ((end - cursor) as usize).min(DEFAULT_CHUNK_SIZE as usize);
+                plans.push(FetchPlan {
+                    offset: cursor,
+                    len: chunk as u32,
+                    block_start: None,
+                    want_len: chunk,
+                    want_offset: 0,
+                });
+                cursor += chunk as u64;
+            }
+            return plans;
         }
 
         let mut state = self.lock();

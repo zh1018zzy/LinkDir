@@ -130,6 +130,36 @@ async fn random_seek_fetches_only_requested_bytes() {
 }
 
 #[tokio::test]
+async fn large_non_sequential_read_is_chunked() {
+    let size = 3 * 1024 * 1024;
+    let expected = pattern(size);
+    let config = CacheConfig {
+        max_bytes: DEFAULT_CACHE_MAX_BYTES,
+        validation_ttl: Duration::from_secs(60),
+    };
+    let (root, share, handle) = setup(size, config).await;
+
+    // 先读文件尾部，让下一次读取按非顺序读处理。
+    let _ = share
+        .read_at(FILE_NAME, (size - 4096) as u64, 4096)
+        .await
+        .unwrap();
+
+    // 一次请求 2.5 MiB，超过服务端单次 read_range 的 1 MiB 上限；
+    // 必须自动拆成多个块请求，而不是把超长请求直接发给服务端。
+    let offset = 100_000usize;
+    let len = 2_500_000usize;
+    let got = share
+        .read_at(FILE_NAME, offset as u64, len as u32)
+        .await
+        .unwrap();
+    assert_eq!(got.len(), len);
+    assert_eq!(got, expected[offset..offset + len]);
+
+    cleanup(root, share, handle);
+}
+
+#[tokio::test]
 async fn local_write_invalidates_cached_blocks() {
     let size = 2 * 1024 * 1024;
     let config = CacheConfig {
