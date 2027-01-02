@@ -102,9 +102,9 @@ impl ShareRuntime {
         self.config.kick_session(client_id)
     }
 
-    pub async fn stop(self) {
+    pub async fn stop(&self) {
         self.tcp_task.abort();
-        if let Some(wan) = self.wan {
+        if let Some(wan) = &self.wan {
             wan.stop().await;
         }
     }

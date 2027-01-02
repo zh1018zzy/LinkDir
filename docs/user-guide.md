@@ -174,8 +174,8 @@ sudo lount service install /srv/share
 
 - 默认以 root 运行时安装为系统服务，普通用户安装为当前用户服务；也可以用 `--user` / `--system` 指定，另有 `--port`、`--read-only`、`--name` 可选。
 - 命令会自动生成固定令牌保存在 `/etc/lount/lount-share.token`（用户服务是 `~/.config/lount/lount-share.token`，权限 600）；配合共享目录 `.lount-meta` 里保存的证书身份，重启服务后局域网共享码保持不变。
-- 查看共享码和日志：`journalctl -u lount-share -n 50 --no-pager`（持续跟踪加 `-f`）。同一网络共享码会标注网卡类型（例如 Tailscale、局域网、本机），复制 Tailscale 或局域网对应的那一行即可。
-- 查看状态：`lount service status`；停止并移除：`sudo lount service uninstall`（用户服务加 `--user`）。
+- 查看共享码：直接执行 `lount service invites`（用户服务加 `--user`），输出按网卡类型分组、共享码独占一行；日志仍可用 `journalctl -u lount-share -n 50 --no-pager`（持续跟踪加 `-f`）。
+- 查看状态：`lount service status`；查看已连接设备：`lount service sessions`；断开某台设备：`lount service kick <编号前缀>`；停止并移除：`sudo lount service uninstall`（用户服务加 `--user`）。这些命令通过本机控制 socket（`/run/lount/<name>.sock` 或 `$XDG_RUNTIME_DIR/lount/<name>.sock`，权限 600）与后台服务通信，无需前台终端。
 - 用户服务如果要在注销后继续运行，执行 `loginctl enable-linger <用户名>`；在无桌面的 SSH / `su` 会话里安装用户服务，还需用户总线可用（先执行 `loginctl enable-linger <用户名>` 并 `export XDG_RUNTIME_DIR=/run/user/$(id -u)`，否则会提示缺少用户级 systemd 总线）。普通用户只能共享自己有权限的目录，`~/.config/lount` 与共享目录 `.lount-meta` 均按当前用户身份读写；只读目录也能共享，只是重启后局域网共享码会变。
 - 其他设备连接时需要在防火墙放行 TCP 17420（或自定义的 `--port`）；跨网络建议配合 Tailscale 等组网工具。
 
@@ -425,6 +425,8 @@ export LOUNT_LANG=zh-CN
 | `lount share <目录> --token-file <文件>` | 从文件读取固定共享码令牌（服务模式使用） |
 | `lount service install <目录>` | 安装并启动常驻共享服务（Linux systemd） |
 | `lount service status` / `uninstall` | 查看 / 停止并移除共享服务 |
+| `lount service sessions` / `kick <编号>` | 查看后台共享的已连接设备 / 断开某台设备 |
+| `lount service invites` | 查看后台共享的共享码（按网卡分组） |
 | `lount mount <共享码> [位置]` | Windows 挂到盘符，Linux / macOS 挂到目录 |
 | `lount ls <共享码> [路径]` | 列目录 |
 | `lount stat <共享码> <路径>` | 查看文件信息 |

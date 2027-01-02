@@ -174,8 +174,8 @@ sudo lount service install /srv/share
 
 - Running as root installs a system service; an ordinary user gets a per-user service. Use `--user` / `--system` to choose explicitly; `--port`, `--read-only`, and `--name` are also available.
 - A fixed token is generated and stored at `/etc/lount/lount-share.token` (or `~/.config/lount/lount-share.token` for a user service, mode 600). Together with the certificate identity kept in the share folder's `.lount-meta`, LAN share codes stay valid across restarts.
-- View share codes and logs with `journalctl -u lount-share -n 50 --no-pager` (add `-f` to follow). LAN share codes are labelled by interface type (for example Tailscale, LAN, or this machine); copy the Tailscale or LAN line.
-- Check status with `lount service status`; stop and remove with `sudo lount service uninstall` (add `--user` for a user service).
+- View share codes with `lount service invites` (add `--user` for a user service): codes are grouped by interface type with each code on its own line. Logs remain available via `journalctl -u lount-share -n 50 --no-pager` (add `-f` to follow).
+- Check status with `lount service status`; list connected devices with `lount service sessions`; disconnect one with `lount service kick <id-prefix>`; stop and remove with `sudo lount service uninstall` (add `--user` for a user service). These commands talk to the background service over a local Unix control socket (`/run/lount/<name>.sock` or `$XDG_RUNTIME_DIR/lount/<name>.sock`, mode 600) and need no interactive terminal.
 - To keep a user service running after logout, run `loginctl enable-linger <user>`. In a headless SSH / `su` session, the user bus must also be active: run `loginctl enable-linger <user>` and `export XDG_RUNTIME_DIR=/run/user/$(id -u)` before installing, otherwise the CLI reports a missing user systemd bus. An ordinary user can only share directories they can access; `~/.config/lount` and the share folder's `.lount-meta` are written as that user. Read-only directories can still be shared, but LAN share codes will change after a restart.
 - Allow TCP 17420 (or your `--port`) in the firewall; for devices on other networks, pair it with a mesh VPN such as Tailscale.
 
@@ -421,6 +421,8 @@ In the desktop app, switch language with the top-right buttons.
 | `lount share <dir> --token-file <file>` | Read a fixed share-code token from a file (used for service mode) |
 | `lount service install <dir>` | Install and start a resident sharing service (Linux systemd) |
 | `lount service status` / `uninstall` | Show / stop and remove the sharing service |
+| `lount service sessions` / `kick <id>` | List connected devices / disconnect one on the background service |
+| `lount service invites` | Show share codes of the background service (grouped by interface) |
 | `lount mount <share code> [location]` | Mount as a drive letter on Windows, or a folder on Linux / macOS |
 | `lount ls <share code> [path]` | List a directory |
 | `lount stat <share code> <path>` | Show file information |

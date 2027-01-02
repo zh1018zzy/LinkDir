@@ -1,5 +1,6 @@
 //! Lount 命令行：共享目录、用共享码访问远程文件，以及挂载成本地盘符。
 
+mod control;
 mod i18n;
 mod service;
 
@@ -11,8 +12,8 @@ use anyhow::{bail, Context, Result};
 use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
 use i18n::{t, tf, translate_backend};
 use lount_core::{
-    generate_token, AccessSession, Client, Invite, InviteKind, LinkStatus, RemoteShare,
-    ShareConfig, ShareInvite, ShareRuntime,
+    generate_token, AccessSession, Client, Invite, LinkStatus, RemoteShare, ShareConfig,
+    ShareRuntime,
 };
 use lount_mount::mount_share;
 use lount_proto::DEFAULT_PORT;
@@ -44,6 +45,9 @@ enum Command {
         /// 只读共享。对方可以打开，不能修改。
         #[arg(long)]
         read_only: bool,
+        /// 本机控制 socket 路径（服务模式使用）
+        #[arg(long)]
+        control_socket: Option<PathBuf>,
     },
     /// 列出远程目录
     Ls {
@@ -171,6 +175,35 @@ enum ServiceAction {
         #[arg(long)]
         system: bool,
     },
+    /// 查看常驻共享的访问会话
+    Sessions {
+        #[arg(long, default_value = "lount-share")]
+        name: String,
+        #[arg(long, conflicts_with = "system")]
+        user: bool,
+        #[arg(long)]
+        system: bool,
+    },
+    /// 断开常驻共享的一个访问会话
+    Kick {
+        /// 访问会话编号（可用前缀）
+        id: String,
+        #[arg(long, default_value = "lount-share")]
+        name: String,
+        #[arg(long, conflicts_with = "system")]
+        user: bool,
+        #[arg(long)]
+        system: bool,
+    },
+    /// 查看常驻共享的共享码
+    Invites {
+        #[arg(long, default_value = "lount-share")]
+        name: String,
+        #[arg(long, conflicts_with = "system")]
+        user: bool,
+        #[arg(long)]
+        system: bool,
+    },
 }
 
 #[tokio::main]
@@ -189,7 +222,8 @@ async fn main() -> Result<()> {
             token,
             token_file,
             read_only,
-        } => share(path, port, token, token_file, read_only).await,
+            control_socket,
+        } => share(path, port, token, token_file, read_only, control_socket).await,
         Command::Ls { invite, path } => {
             let mut client = connect(&invite).await?;
             let entries = client.list(&path).await.map_err(localize_error)?;
@@ -319,7 +353,7 @@ async fn main() -> Result<()> {
             Ok(())
         }
         Command::Update => check_update().await,
-        Command::Service { action } => service::run(action),
+        Command::Service { action } => service::run(action).await,
         Command::Mount { invite, mountpoint } => mount_remote(&invite, &mountpoint).await,
     }
 }
@@ -343,6 +377,9 @@ fn localize_cli(command: &mut clap::Command) {
                 .mut_arg("token", |arg| arg.help(t("cli.share.token")))
                 .mut_arg("token_file", |arg| arg.help(t("cli.share.tokenFile")))
                 .mut_arg("read_only", |arg| arg.help(t("cli.share.readOnly")))
+                .mut_arg("control_socket", |arg| {
+                    arg.help(t("cli.share.controlSocket"))
+                })
         })
         .mut_subcommand("ls", |sub| sub.about(t("cli.ls")))
         .mut_subcommand("stat", |sub| sub.about(t("cli.stat")))
@@ -378,6 +415,25 @@ fn localize_cli(command: &mut clap::Command) {
                         .mut_arg("user", |arg| arg.help(t("cli.service.user")))
                         .mut_arg("system", |arg| arg.help(t("cli.service.system")))
                 })
+                .mut_subcommand("sessions", |sub| {
+                    sub.about(t("cli.service.sessions"))
+                        .mut_arg("name", |arg| arg.help(t("cli.service.name")))
+                        .mut_arg("user", |arg| arg.help(t("cli.service.user")))
+                        .mut_arg("system", |arg| arg.help(t("cli.service.system")))
+                })
+                .mut_subcommand("kick", |sub| {
+                    sub.about(t("cli.service.kick"))
+                        .mut_arg("id", |arg| arg.help(t("cli.service.id")))
+                        .mut_arg("name", |arg| arg.help(t("cli.service.name")))
+                        .mut_arg("user", |arg| arg.help(t("cli.service.user")))
+                        .mut_arg("system", |arg| arg.help(t("cli.service.system")))
+                })
+                .mut_subcommand("invites", |sub| {
+                    sub.about(t("cli.service.invites"))
+                        .mut_arg("name", |arg| arg.help(t("cli.service.name")))
+                        .mut_arg("user", |arg| arg.help(t("cli.service.user")))
+                        .mut_arg("system", |arg| arg.help(t("cli.service.system")))
+                })
         })
         .mut_subcommand("update", |sub| sub.about(t("cli.update")))
         .mut_subcommand("mount", |sub| {
@@ -388,45 +444,6 @@ fn localize_cli(command: &mut clap::Command) {
 
 fn localize_error(err: impl ToString) -> anyhow::Error {
     anyhow::anyhow!(translate_backend(&err.to_string()))
-}
-
-
-fn print_share_invites(details: &[ShareInvite]) {
-    let mut secondary: Vec<(&ShareInvite, &str)> = Vec::new();
-    for item in details {
-        let key = match item.kind {
-            InviteKind::Wan => continue,
-            InviteKind::Overlay => "cli.inviteOverlay",
-            InviteKind::Lan => "cli.inviteLanLabel",
-            InviteKind::Virtual => {
-                secondary.push((item, "cli.inviteVirtual"));
-                continue;
-            }
-            InviteKind::Local => {
-                secondary.push((item, "cli.inviteLocal"));
-                continue;
-            }
-        };
-        print_share_invite(item, key);
-    }
-    if secondary.is_empty() {
-        return;
-    }
-    println!("{}", t("cli.otherInvites"));
-    for (item, key) in secondary {
-        print_share_invite(item, key);
-    }
-}
-
-fn print_share_invite(item: &ShareInvite, label_key: &str) {
-    let label = t(label_key);
-    if item.interface.is_empty() {
-        println!("  {label}");
-    } else {
-        println!("  {label} · {}", item.interface);
-    }
-    // 共享码单独一行，方便整行复制。
-    println!("    {}", item.code);
 }
 
 async fn mount_remote(raw: &str, mountpoint: &str) -> Result<()> {
@@ -480,6 +497,7 @@ async fn share(
     token: Option<String>,
     token_file: Option<PathBuf>,
     read_only: bool,
+    control_socket: Option<PathBuf>,
 ) -> Result<()> {
     if !path.exists() {
         bail!(
@@ -494,9 +512,26 @@ async fn share(
     };
     let mut config = ShareConfig::new(path, token, port).map_err(localize_error)?;
     config.writable = !read_only;
-    let runtime = ShareRuntime::start(config.clone())
-        .await
-        .with_context(|| t("cli.shareStartFailed"))?;
+    let runtime = Arc::new(
+        ShareRuntime::start(config.clone())
+            .await
+            .with_context(|| t("cli.shareStartFailed"))?,
+    );
+    let control_task = if let Some(socket_path) = &control_socket {
+        println!(
+            "{}",
+            tf(
+                "cli.controlSocket",
+                &[("path", &socket_path.display().to_string())]
+            )
+        );
+        Some(tokio::spawn(control::serve(
+            Arc::clone(&runtime),
+            socket_path.clone(),
+        )))
+    } else {
+        None
+    };
     println!(
         "{}",
         tf(
@@ -519,19 +554,13 @@ async fn share(
             t("cli.shareReadOnly")
         }
     );
-    if runtime.wan_ready() {
-        println!("{}", t("cli.wanInvite"));
-        if let Some(invite) = runtime.invites().first() {
-            println!("  {invite}");
-        }
-        println!("{}", t("cli.lanInvite"));
-    } else {
-        println!("{}", t("cli.anyInvite"));
-    }
-    print_share_invites(runtime.invite_details());
+    println!(
+        "{}",
+        control::format_invites(runtime.wan_ready(), runtime.invite_details())
+    );
     println!("{}", t("cli.stopShareHint"));
     println!("{}", t("cli.sessionHint"));
-    print_sessions(&runtime.sessions());
+    println!("{}", control::format_sessions(&runtime.sessions()));
     let mut last = session_fingerprint(&runtime.sessions());
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
     let mut stdin_open = true;
@@ -540,7 +569,12 @@ async fn share(
             _ = tokio::signal::ctrl_c() => break,
             line = lines.next_line(), if stdin_open => {
                 match line {
-                    Ok(Some(line)) => handle_share_command(&runtime, line.trim()),
+                    Ok(Some(line)) => {
+                        let output = control::execute_command(&runtime, &line);
+                        if !output.is_empty() {
+                            println!("{output}");
+                        }
+                    }
                     _ => stdin_open = false,
                 }
             }
@@ -548,10 +582,16 @@ async fn share(
                 let sessions = runtime.sessions();
                 let now = session_fingerprint(&sessions);
                 if now != last {
-                    print_sessions(&sessions);
+                    println!("{}", control::format_sessions(&sessions));
                     last = now;
                 }
             }
+        }
+    }
+    if let Some(task) = control_task {
+        task.abort();
+        if let Some(socket_path) = control_socket {
+            control::cleanup(&socket_path);
         }
     }
     runtime.stop().await;
@@ -578,111 +618,6 @@ fn session_fingerprint(sessions: &[AccessSession]) -> String {
         .join("|")
 }
 
-fn print_sessions(sessions: &[AccessSession]) {
-    if sessions.is_empty() {
-        println!("{}", t("cli.sessionsEmpty"));
-        return;
-    }
-    println!(
-        "{}",
-        tf(
-            "cli.sessionsCount",
-            &[("count", &sessions.len().to_string())]
-        )
-    );
-    for item in sessions {
-        println!(
-            "  {}  {}  {}  {}  {}s/{}s  {}  {}  {}",
-            short_id(&item.client_id),
-            item.kind,
-            item.name,
-            format_link(&item.path, item.rtt_ms, &item.transport),
-            item.connected_secs,
-            item.idle_secs,
-            if item.write_paths.is_empty() {
-                "-".into()
-            } else {
-                item.write_paths.join(",")
-            },
-            if item.lock_paths.is_empty() {
-                "-".into()
-            } else {
-                item.lock_paths.join(",")
-            },
-            if item.read_paths.is_empty() {
-                "-".into()
-            } else {
-                item.read_paths.join(",")
-            }
-        );
-    }
-}
-
-fn handle_share_command(runtime: &ShareRuntime, line: &str) {
-    if line.is_empty() {
-        return;
-    }
-    if line == "sessions" || line == "s" {
-        print_sessions(&runtime.sessions());
-        return;
-    }
-    if let Some(id) = line.strip_prefix("kick ").map(str::trim) {
-        if id.is_empty() {
-            println!("{}", t("cli.kickNeedId"));
-            return;
-        }
-        let sessions = runtime.sessions();
-        let Some(target) = sessions
-            .iter()
-            .find(|item| item.client_id == id || item.client_id.starts_with(id))
-        else {
-            println!("{}", t("cli.sessionMissing"));
-            return;
-        };
-        match runtime.kick_session(&target.client_id) {
-            Ok(()) => println!(
-                "{}",
-                tf("cli.kicked", &[("id", &short_id(&target.client_id))])
-            ),
-            Err(err) => println!("{}", translate_backend(&err.to_string())),
-        }
-        return;
-    }
-    println!("{}", t("cli.sessionHint"));
-}
-
-fn short_id(client_id: &str) -> String {
-    client_id.chars().take(8).collect()
-}
-
-fn path_label(path: &str, transport: &str) -> String {
-    let value = if path.is_empty() {
-        if transport == "wan" {
-            "unknown"
-        } else {
-            "lan"
-        }
-    } else {
-        path
-    };
-    match value {
-        "lan" => t("share.pathLan"),
-        "direct" => t("share.pathDirect"),
-        "relay" => t("share.pathRelay"),
-        "mixed" => t("share.pathMixed"),
-        _ => t("share.pathUnknown"),
-    }
-}
-
-fn format_link(path: &str, rtt_ms: Option<u32>, transport: &str) -> String {
-    let mut text = path_label(path, transport);
-    if let Some(ms) = rtt_ms {
-        text.push_str(" · ");
-        text.push_str(&tf("share.rtt", &[("ms", &ms.to_string())]));
-    }
-    text
-}
-
 fn link_fingerprint(status: &LinkStatus) -> String {
     status.path.clone()
 }
@@ -692,7 +627,10 @@ fn print_link(status: &LinkStatus) {
         "{}",
         tf(
             "cli.link",
-            &[("path", &format_link(&status.path, status.rtt_ms, ""))]
+            &[(
+                "path",
+                &control::format_link(&status.path, status.rtt_ms, "")
+            )]
         )
     );
     if status.is_relay_like() {

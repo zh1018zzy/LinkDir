@@ -63,9 +63,9 @@ impl WanShare {
         })
     }
 
-    pub async fn stop(self) {
+    pub async fn stop(&self) {
         self.task.abort();
-        self.endpoint.close().await;
+        self.endpoint.clone().close().await;
     }
 }
 

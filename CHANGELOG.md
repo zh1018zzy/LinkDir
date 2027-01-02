@@ -10,6 +10,7 @@
 
 - 命令行新增 `lount service install / status / uninstall`，把共享安装为 Linux systemd 常驻服务；普通用户默认安装为 `--user` 用户服务、可共享个人目录或有权限的目录；自动生成并保存固定令牌，重启后局域网共享码保持不变
 - `lount share --token-file` 可从文件读取共享令牌，避免令牌出现在命令行参数里
+- 服务模式新增本机控制 socket，`lount service sessions` / `kick <编号>` / `invites` 可在后台常驻时查看已连接设备、断开设备、查看共享码；socket 权限 600，无需前台终端
 
 ### 优化
 

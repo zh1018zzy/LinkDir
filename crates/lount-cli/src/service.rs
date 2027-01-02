@@ -6,11 +6,12 @@ use std::process::{Command, Stdio};
 
 use anyhow::{bail, Result};
 
+use crate::control;
 use crate::i18n::{t, tf};
 use crate::ServiceAction;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Scope {
+pub(crate) enum Scope {
     System,
     User,
 }
@@ -31,9 +32,10 @@ struct UnitSpec<'a> {
     port: u16,
     read_only: bool,
     token_file: &'a Path,
+    control_socket: &'a Path,
 }
 
-pub fn run(action: ServiceAction) -> Result<()> {
+pub async fn run(action: ServiceAction) -> Result<()> {
     match action {
         ServiceAction::Install {
             path,
@@ -45,7 +47,49 @@ pub fn run(action: ServiceAction) -> Result<()> {
         } => install(path, port, read_only, name, user, system),
         ServiceAction::Status { name, user, system } => status(name, user, system),
         ServiceAction::Uninstall { name, user, system } => uninstall(name, user, system),
+        ServiceAction::Sessions { name, user, system } => {
+            let socket = control_socket(user, system, &name)?;
+            println!("{}", control::request(&socket, "sessions").await?);
+            Ok(())
+        }
+        ServiceAction::Kick {
+            id,
+            name,
+            user,
+            system,
+        } => {
+            let socket = control_socket(user, system, &name)?;
+            println!("{}", control::request(&socket, &format!("kick {id}")).await?);
+            Ok(())
+        }
+        ServiceAction::Invites { name, user, system } => {
+            let socket = control_socket(user, system, &name)?;
+            println!("{}", control::request(&socket, "invites").await?);
+            Ok(())
+        }
     }
+}
+
+/// 解析服务作用域与对应的本机控制 socket 路径。
+fn control_socket(user: bool, system: bool, name: &str) -> Result<PathBuf> {
+    validate_service_name(name)?;
+    control_socket_path(install_scope(user, system)?, name)
+}
+
+/// 控制 socket 与令牌、unit 一样按服务名与作用域隔离，权限 0600。
+pub(crate) fn control_socket_path(scope: Scope, name: &str) -> Result<PathBuf> {
+    let base = match scope {
+        Scope::System => PathBuf::from("/run/lount"),
+        Scope::User => {
+            let runtime = std::env::var_os("XDG_RUNTIME_DIR").filter(|v| !v.is_empty());
+            match runtime {
+                Some(dir) => PathBuf::from(dir),
+                None => PathBuf::from(format!("/run/user/{}", current_uid())),
+            }
+            .join("lount")
+        }
+    };
+    Ok(base.join(format!("{name}.sock")))
 }
 
 fn require_linux() -> Result<()> {
@@ -106,20 +150,24 @@ fn token_path(scope: Scope, name: &str) -> Result<PathBuf> {
 }
 
 #[cfg(target_os = "linux")]
-fn is_root() -> bool {
+pub(crate) fn current_uid() -> u32 {
     extern "C" {
         fn geteuid() -> u32;
     }
     // SAFETY: geteuid 没有参数，也不会失败。
-    unsafe { geteuid() == 0 }
+    unsafe { geteuid() }
 }
 
 #[cfg(not(target_os = "linux"))]
-fn is_root() -> bool {
-    false
+pub(crate) fn current_uid() -> u32 {
+    0
 }
 
-fn install_scope(user: bool, system: bool) -> Result<Scope> {
+fn is_root() -> bool {
+    current_uid() == 0
+}
+
+pub(crate) fn install_scope(user: bool, system: bool) -> Result<Scope> {
     if user && system {
         bail!("{}", t("cli.serviceScopeConflict"));
     }
@@ -213,6 +261,8 @@ fn render_unit(spec: &UnitSpec<'_>) -> String {
         spec.port.to_string(),
         "--token-file".to_string(),
         spec.token_file.to_string_lossy().to_string(),
+        "--control-socket".to_string(),
+        spec.control_socket.to_string_lossy().to_string(),
     ];
     if spec.read_only {
         args.push("--read-only".to_string());
@@ -387,6 +437,7 @@ fn activate_unit(
     unit_name: &str,
     unit: &Path,
     token_file: &Path,
+    control_socket: &Path,
     token_existed: bool,
 ) -> Result<()> {
     let result = (|| -> Result<()> {
@@ -397,6 +448,7 @@ fn activate_unit(
     })();
     if result.is_err() {
         let _ = fs::remove_file(unit);
+        control::cleanup(control_socket);
         if !token_existed {
             let _ = fs::remove_file(token_file);
         }
@@ -447,6 +499,7 @@ fn install(
     })?;
     let unit = unit_path(scope, &name)?;
     let token_file = token_path(scope, &name)?;
+    let control_socket = control_socket_path(scope, &name)?;
     let token_existed = token_file.exists();
     ensure_token_file(&token_file)?;
 
@@ -457,6 +510,7 @@ fn install(
         port,
         read_only,
         token_file: &token_file,
+        control_socket: &control_socket,
     };
     if let Some(parent) = unit.parent() {
         fs::create_dir_all(parent).map_err(|err| {
@@ -473,7 +527,14 @@ fn install(
         )
     })?;
     let unit_name = format!("{name}.service");
-    activate_unit(scope, &unit_name, &unit, &token_file, token_existed)?;
+    activate_unit(
+        scope,
+        &unit_name,
+        &unit,
+        &token_file,
+        &control_socket,
+        token_existed,
+    )?;
 
     println!(
         "{}",
@@ -534,6 +595,7 @@ fn uninstall(name: String, user: bool, system: bool) -> Result<()> {
     validate_service_name(&name)?;
     let (scope, unit) = resolve_existing_scope(user, system, &name)?;
     let token_file = token_path(scope, &name)?;
+    let control_socket = control_socket_path(scope, &name)?;
     let unit_name = format!("{name}.service");
     if let Err(err) = run_systemctl(scope, &["disable", "--now", &unit_name]) {
         eprintln!(
@@ -555,6 +617,7 @@ fn uninstall(name: String, user: bool, system: bool) -> Result<()> {
             let _ = fs::remove_dir(parent);
         }
     }
+    control::cleanup(&control_socket);
     if let Err(err) = run_systemctl(scope, &["daemon-reload"]) {
         eprintln!(
             "{}",
@@ -606,6 +669,7 @@ mod tests {
         let program = Path::new("/usr/local/bin/lount");
         let dir = Path::new("/srv/My Share");
         let token = Path::new("/etc/lount/lount-share.token");
+        let socket = Path::new("/run/lount/lount-share.sock");
         let system = render_unit(&UnitSpec {
             scope: Scope::System,
             program,
@@ -613,12 +677,14 @@ mod tests {
             port: 17420,
             read_only: true,
             token_file: token,
+            control_socket: socket,
         });
         assert!(system.contains("WantedBy=multi-user.target"));
-        assert!(system.contains("ExecStart=/usr/local/bin/lount share \"/srv/My Share\" --port 17420 --token-file /etc/lount/lount-share.token --read-only"));
+        assert!(system.contains("ExecStart=/usr/local/bin/lount share \"/srv/My Share\" --port 17420 --token-file /etc/lount/lount-share.token --control-socket /run/lount/lount-share.sock --read-only"));
         assert!(system.contains("Restart=on-failure"));
         assert!(system.contains("NoNewPrivileges=true"));
 
+        let user_socket = Path::new("/run/user/1000/lount/lount-share.sock");
         let user = render_unit(&UnitSpec {
             scope: Scope::User,
             program,
@@ -626,10 +692,23 @@ mod tests {
             port: 17421,
             read_only: false,
             token_file: Path::new("/home/me/.config/lount/lount-share.token"),
+            control_socket: user_socket,
         });
         assert!(user.contains("WantedBy=default.target"));
-        assert!(user.contains("ExecStart=/usr/local/bin/lount share /home/me/share --port 17421 --token-file /home/me/.config/lount/lount-share.token"));
+        assert!(user.contains("ExecStart=/usr/local/bin/lount share /home/me/share --port 17421 --token-file /home/me/.config/lount/lount-share.token --control-socket /run/user/1000/lount/lount-share.sock"));
         assert!(!user.contains("--read-only"));
+    }
+
+    #[test]
+    fn control_socket_paths_are_scoped() {
+        let system = control_socket_path(Scope::System, "lount-share").unwrap();
+        assert_eq!(system, PathBuf::from("/run/lount/lount-share.sock"));
+        let user = control_socket_path(Scope::User, "my-share").unwrap();
+        assert_eq!(user.file_name().and_then(|v| v.to_str()), Some("my-share.sock"));
+        assert_eq!(
+            user.parent().and_then(|v| v.file_name()).and_then(|v| v.to_str()),
+            Some("lount")
+        );
     }
 
     #[test]
