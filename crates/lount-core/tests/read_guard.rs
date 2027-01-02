@@ -1,19 +1,23 @@
 use std::fs;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use lount_core::{serve_on, Client, Invite, ShareConfig};
 use lount_proto::ErrorCode;
 
 const FILE_NAME: &str = "project.mov";
+static TEMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
 fn temp_dir(prefix: &str) -> PathBuf {
     let stamp = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap()
         .as_nanos();
-    let dir = std::env::temp_dir().join(format!("lount-guard-{prefix}-{stamp}"));
+    // 部分平台（如 macOS CI）的时钟精度较粗，并行测试仅靠时间戳会撞上同一目录。
+    let seq = TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!("lount-guard-{prefix}-{stamp}-{seq}"));
     fs::create_dir_all(&dir).unwrap();
     dir
 }
