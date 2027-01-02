@@ -41,7 +41,8 @@ DEFAULT_GH_REPO = "zh1018zzy/Lount"
 DEFAULT_GITEE_REPO = "hpclib/Lount"
 DEFAULT_MAX_ASSET_MB = 100
 DOWNLOAD_TIMEOUT = 1800
-UPLOAD_TIMEOUT = 600
+UPLOAD_TIMEOUT = 180
+UPLOAD_ATTEMPTS = 3
 
 # 只镜像桌面/移动端安装包（含 updater 签名文件）；CLI 与 Linux 包不同步。
 INSTALLER_PATTERNS = [
@@ -150,16 +151,26 @@ def upload_attachment(token: str, owner: str, repo: str, release_id: int, path: 
         },
         method="POST",
     )
-    try:
-        with urllib.request.urlopen(req, timeout=UPLOAD_TIMEOUT) as resp:
-            result = json.loads(resp.read().decode("utf-8"))
-    except urllib.error.HTTPError as exc:
-        detail = exc.read()[:1500].decode("utf-8", "replace")
-        raise SyncError(f"上传 {name} -> HTTP {exc.code}: {detail}") from None
-    except Exception as exc:
-        raise SyncError(f"上传 {name} 失败: {exc}") from None
-    if isinstance(result, dict) and result.get("message"):
-        raise SyncError(f"上传 {name} 被拒绝: {result['message']}")
+    # 跨境上传可能长时间不推进 TCP 窗口；短超时 + 重试比单次 10 分钟超时更容易恢复。
+    last_error = None
+    for attempt in range(1, UPLOAD_ATTEMPTS + 1):
+        try:
+            with urllib.request.urlopen(req, timeout=UPLOAD_TIMEOUT) as resp:
+                result = json.loads(resp.read().decode("utf-8"))
+            if isinstance(result, dict) and result.get("message"):
+                raise SyncError(f"上传 {name} 被拒绝: {result['message']}")
+            return
+        except urllib.error.HTTPError as exc:
+            detail = exc.read()[:1500].decode("utf-8", "replace")
+            raise SyncError(f"上传 {name} -> HTTP {exc.code}: {detail}") from None
+        except SyncError:
+            raise
+        except Exception as exc:
+            last_error = exc
+            if attempt < UPLOAD_ATTEMPTS:
+                log(f"  [重试 {attempt}/{UPLOAD_ATTEMPTS}] {name}: {exc}")
+                time.sleep(3)
+    raise SyncError(f"上传 {name} 失败: {last_error}") from None
 
 
 def verify_release(token: str, owner: str, repo: str, repo_path: str, release_id: int,
@@ -239,8 +250,9 @@ def main() -> int:
     tag = release["tag_name"]
     assets = [a for a in release.get("assets", [])
               if a["name"] not in args.skip and (args.all_assets or is_installer(a["name"]))]
-    # latest.json 必须最后上传：上传中途失败时，Gitee 的下载清单不会提前指向缺失的安装包。
-    assets.sort(key=lambda a: a["name"] == "latest.json")
+    # 小文件优先，减少跨境上传中断后的损失；latest.json 必须最后上传：
+    # 上传中途失败时，Gitee 的下载清单不会提前指向缺失的安装包。
+    assets.sort(key=lambda a: (a["name"] == "latest.json", a["size"]))
     total_mb = sum(a["size"] for a in assets) / (1024 * 1024)
     scope = "全部资产" if args.all_assets else "Win/APK/macOS 安装包 + latest.json"
     log(f"GitHub: {args.gh_repo}@{tag} | {scope} | {len(assets)} 个资产 | 合计 {total_mb:.1f} MB")
