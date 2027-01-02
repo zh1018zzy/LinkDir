@@ -27,6 +27,6 @@ pub use invite::{generate_token, Invite, InviteTarget};
 pub use lease::generate_client_id;
 pub use link::LinkStatus;
 pub use remote::RemoteShare;
-pub use runtime::ShareRuntime;
+pub use runtime::{InviteKind, ShareInvite, ShareRuntime};
 pub use server::{serve, serve_on, ShareConfig};
 pub use session::{AccessSession, ClientKind};

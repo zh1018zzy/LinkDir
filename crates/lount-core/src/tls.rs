@@ -1,5 +1,7 @@
 //! 局域网 TLS。共享端每次启动生成自签证书，客户端用共享码里的指纹钉扎。
 
+use std::fs;
+use std::path::Path;
 use std::sync::{Arc, Once};
 
 use rcgen::{generate_simple_self_signed, CertifiedKey};
@@ -24,18 +26,67 @@ pub struct TlsIdentity {
 }
 
 impl TlsIdentity {
-    /// 生成仅用于本次共享的自签证书。
+    /// 生成一份新的自签证书。
     pub fn generate() -> Result<Self> {
         install_provider();
         let CertifiedKey { cert, signing_key } =
             generate_simple_self_signed(vec!["lount.local".into()])
                 .map_err(|err| CoreError::Other(format!("无法生成局域网证书: {err}")))?;
-        let cert_der = cert.der().as_ref().to_vec();
-        Ok(Self {
+        Ok(Self::from_der(
+            cert.der().as_ref().to_vec(),
+            signing_key.serialize_der(),
+        ))
+    }
+
+    fn from_der(cert_der: Vec<u8>, key_der: Vec<u8>) -> Self {
+        Self {
             fingerprint: fingerprint_hex(&cert_der),
             cert_der,
-            key_der: signing_key.serialize_der(),
-        })
+            key_der,
+        }
+    }
+
+    /// 从共享目录的 `.lount-meta` 读取或首次生成证书身份。
+    /// 身份会被保存，重启后指纹不变；固定共享码令牌时局域网共享码可继续使用。
+    pub fn load_or_generate(meta_dir: &Path) -> Result<Self> {
+        let path = meta_dir.join("tls-identity.json");
+        if let Ok(raw) = fs::read(&path) {
+            if let Ok(value) = serde_json::from_slice::<serde_json::Value>(&raw) {
+                if let (Some(cert), Some(key)) = (
+                    value.get("cert").and_then(|item| item.as_str()),
+                    value.get("key").and_then(|item| item.as_str()),
+                ) {
+                    if let (Ok(cert_der), Ok(key_der)) = (hex::decode(cert), hex::decode(key)) {
+                        if !cert_der.is_empty() && !key_der.is_empty() {
+                            return Ok(Self::from_der(cert_der, key_der));
+                        }
+                    }
+                }
+            }
+        }
+        let identity = Self::generate()?;
+        // 只读目录等无法写入的场景仍允许临时身份继续共享，只是重启后指纹会变。
+        let _ = identity.persist(&path);
+        Ok(identity)
+    }
+
+    fn persist(&self, path: &Path) -> std::io::Result<()> {
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        let data = serde_json::json!({
+            "cert": hex::encode(&self.cert_der),
+            "key": hex::encode(&self.key_der),
+        });
+        let encoded =
+            serde_json::to_vec(&data).map_err(|err| std::io::Error::other(err.to_string()))?;
+        fs::write(path, encoded)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o600));
+        }
+        Ok(())
     }
 
     pub fn fingerprint(&self) -> &str {
@@ -174,5 +225,24 @@ impl ServerCertVerifier for PinnedCertVerifier {
             .expect("TLS 加密提供者尚未安装")
             .signature_verification_algorithms
             .supported_schemes()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn persisted_identity_keeps_fingerprint() {
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("lount-tls-id-{stamp}"));
+        let first = TlsIdentity::load_or_generate(&dir).unwrap();
+        let second = TlsIdentity::load_or_generate(&dir).unwrap();
+        assert_eq!(first.fingerprint(), second.fingerprint());
+        assert!(!first.fingerprint().is_empty());
+        let _ = fs::remove_dir_all(&dir);
     }
 }

@@ -1,6 +1,7 @@
 //! Lount 命令行：共享目录、用共享码访问远程文件，以及挂载成本地盘符。
 
 mod i18n;
+mod service;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -10,8 +11,8 @@ use anyhow::{bail, Context, Result};
 use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
 use i18n::{t, tf, translate_backend};
 use lount_core::{
-    generate_token, AccessSession, Client, Invite, LinkStatus, RemoteShare, ShareConfig,
-    ShareRuntime,
+    generate_token, AccessSession, Client, Invite, InviteKind, LinkStatus, RemoteShare,
+    ShareConfig, ShareInvite, ShareRuntime,
 };
 use lount_mount::mount_share;
 use lount_proto::DEFAULT_PORT;
@@ -37,6 +38,9 @@ enum Command {
         /// 固定共享码 token；不填则自动生成
         #[arg(long)]
         token: Option<String>,
+        /// 从文件读取固定共享码 token（服务模式使用）
+        #[arg(long, conflicts_with = "token")]
+        token_file: Option<PathBuf>,
         /// 只读共享。对方可以打开，不能修改。
         #[arg(long)]
         read_only: bool,
@@ -109,6 +113,11 @@ enum Command {
         from: String,
         to: String,
     },
+    /// 作为系统服务常驻共享（Linux systemd）
+    Service {
+        #[command(subcommand)]
+        action: ServiceAction,
+    },
     /// 检查是否有新版本
     Update,
     /// 把远程共享挂载成本地盘符
@@ -119,6 +128,48 @@ enum Command {
         #[cfg_attr(windows, arg(default_value = "M:"))]
         #[cfg_attr(not(windows), arg(default_value = "lount"))]
         mountpoint: String,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum ServiceAction {
+    /// 安装并启动共享服务
+    Install {
+        /// 要共享的目录
+        path: PathBuf,
+        /// 监听端口
+        #[arg(long, default_value_t = DEFAULT_PORT)]
+        port: u16,
+        /// 只读共享。对方可以打开，不能修改。
+        #[arg(long)]
+        read_only: bool,
+        /// 服务名，默认 lount-share
+        #[arg(long, default_value = "lount-share")]
+        name: String,
+        /// 安装为当前用户的 systemd 服务
+        #[arg(long, conflicts_with = "system")]
+        user: bool,
+        /// 安装为系统服务（需要 root）
+        #[arg(long)]
+        system: bool,
+    },
+    /// 查看共享服务状态
+    Status {
+        #[arg(long, default_value = "lount-share")]
+        name: String,
+        #[arg(long, conflicts_with = "system")]
+        user: bool,
+        #[arg(long)]
+        system: bool,
+    },
+    /// 停止并移除共享服务
+    Uninstall {
+        #[arg(long, default_value = "lount-share")]
+        name: String,
+        #[arg(long, conflicts_with = "system")]
+        user: bool,
+        #[arg(long)]
+        system: bool,
     },
 }
 
@@ -136,8 +187,9 @@ async fn main() -> Result<()> {
             path,
             port,
             token,
+            token_file,
             read_only,
-        } => share(path, port, token, read_only).await,
+        } => share(path, port, token, token_file, read_only).await,
         Command::Ls { invite, path } => {
             let mut client = connect(&invite).await?;
             let entries = client.list(&path).await.map_err(localize_error)?;
@@ -267,6 +319,7 @@ async fn main() -> Result<()> {
             Ok(())
         }
         Command::Update => check_update().await,
+        Command::Service { action } => service::run(action),
         Command::Mount { invite, mountpoint } => mount_remote(&invite, &mountpoint).await,
     }
 }
@@ -288,6 +341,7 @@ fn localize_cli(command: &mut clap::Command) {
                 .mut_arg("path", |arg| arg.help(t("cli.share.path")))
                 .mut_arg("port", |arg| arg.help(t("cli.share.port")))
                 .mut_arg("token", |arg| arg.help(t("cli.share.token")))
+                .mut_arg("token_file", |arg| arg.help(t("cli.share.tokenFile")))
                 .mut_arg("read_only", |arg| arg.help(t("cli.share.readOnly")))
         })
         .mut_subcommand("ls", |sub| sub.about(t("cli.ls")))
@@ -301,6 +355,30 @@ fn localize_cli(command: &mut clap::Command) {
         .mut_subcommand("restore", |sub| sub.about(t("cli.restore")))
         .mut_subcommand("empty-trash", |sub| sub.about(t("cli.emptyTrash")))
         .mut_subcommand("mv", |sub| sub.about(t("cli.mv")))
+        .mut_subcommand("service", |sub| {
+            sub.about(t("cli.service"))
+                .mut_subcommand("install", |sub| {
+                    sub.about(t("cli.service.install"))
+                        .mut_arg("path", |arg| arg.help(t("cli.service.path")))
+                        .mut_arg("port", |arg| arg.help(t("cli.service.port")))
+                        .mut_arg("read_only", |arg| arg.help(t("cli.service.readOnly")))
+                        .mut_arg("name", |arg| arg.help(t("cli.service.name")))
+                        .mut_arg("user", |arg| arg.help(t("cli.service.user")))
+                        .mut_arg("system", |arg| arg.help(t("cli.service.system")))
+                })
+                .mut_subcommand("status", |sub| {
+                    sub.about(t("cli.service.status"))
+                        .mut_arg("name", |arg| arg.help(t("cli.service.name")))
+                        .mut_arg("user", |arg| arg.help(t("cli.service.user")))
+                        .mut_arg("system", |arg| arg.help(t("cli.service.system")))
+                })
+                .mut_subcommand("uninstall", |sub| {
+                    sub.about(t("cli.service.uninstall"))
+                        .mut_arg("name", |arg| arg.help(t("cli.service.name")))
+                        .mut_arg("user", |arg| arg.help(t("cli.service.user")))
+                        .mut_arg("system", |arg| arg.help(t("cli.service.system")))
+                })
+        })
         .mut_subcommand("update", |sub| sub.about(t("cli.update")))
         .mut_subcommand("mount", |sub| {
             sub.about(t("cli.mount"))
@@ -310,6 +388,45 @@ fn localize_cli(command: &mut clap::Command) {
 
 fn localize_error(err: impl ToString) -> anyhow::Error {
     anyhow::anyhow!(translate_backend(&err.to_string()))
+}
+
+
+fn print_share_invites(details: &[ShareInvite]) {
+    let mut secondary: Vec<(&ShareInvite, &str)> = Vec::new();
+    for item in details {
+        let key = match item.kind {
+            InviteKind::Wan => continue,
+            InviteKind::Overlay => "cli.inviteOverlay",
+            InviteKind::Lan => "cli.inviteLanLabel",
+            InviteKind::Virtual => {
+                secondary.push((item, "cli.inviteVirtual"));
+                continue;
+            }
+            InviteKind::Local => {
+                secondary.push((item, "cli.inviteLocal"));
+                continue;
+            }
+        };
+        print_share_invite(item, key);
+    }
+    if secondary.is_empty() {
+        return;
+    }
+    println!("{}", t("cli.otherInvites"));
+    for (item, key) in secondary {
+        print_share_invite(item, key);
+    }
+}
+
+fn print_share_invite(item: &ShareInvite, label_key: &str) {
+    let label = t(label_key);
+    if item.interface.is_empty() {
+        println!("  {label}");
+    } else {
+        println!("  {label} · {}", item.interface);
+    }
+    // 共享码单独一行，方便整行复制。
+    println!("    {}", item.code);
 }
 
 async fn mount_remote(raw: &str, mountpoint: &str) -> Result<()> {
@@ -357,14 +474,24 @@ fn normalize_mountpoint(input: &str) -> String {
     trimmed.to_string()
 }
 
-async fn share(path: PathBuf, port: u16, token: Option<String>, read_only: bool) -> Result<()> {
+async fn share(
+    path: PathBuf,
+    port: u16,
+    token: Option<String>,
+    token_file: Option<PathBuf>,
+    read_only: bool,
+) -> Result<()> {
     if !path.exists() {
         bail!(
             "{}",
             tf("cli.dirMissing", &[("path", &path.display().to_string())])
         );
     }
-    let token = token.unwrap_or_else(generate_token);
+    let token = match (token, token_file) {
+        (Some(token), _) => token,
+        (None, Some(path)) => service::read_token_file(&path)?,
+        (None, None) => generate_token(),
+    };
     let mut config = ShareConfig::new(path, token, port).map_err(localize_error)?;
     config.writable = !read_only;
     let runtime = ShareRuntime::start(config.clone())
@@ -398,15 +525,10 @@ async fn share(path: PathBuf, port: u16, token: Option<String>, read_only: bool)
             println!("  {invite}");
         }
         println!("{}", t("cli.lanInvite"));
-        for invite in runtime.invites().iter().skip(1) {
-            println!("  {invite}");
-        }
     } else {
         println!("{}", t("cli.anyInvite"));
-        for invite in runtime.invites() {
-            println!("  {invite}");
-        }
     }
+    print_share_invites(runtime.invite_details());
     println!("{}", t("cli.stopShareHint"));
     println!("{}", t("cli.sessionHint"));
     print_sessions(&runtime.sessions());

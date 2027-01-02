@@ -66,6 +66,8 @@ impl ShareConfig {
             .file_name()
             .map(|value| value.to_string_lossy().to_string())
             .unwrap_or_else(|| "share".into());
+        let meta_dir = root.join(crate::path::META_DIR_NAME);
+        let tls = TlsIdentity::load_or_generate(&meta_dir)?;
         Ok(Self {
             versions: Arc::new(VersionTable::load(&root)),
             root,
@@ -73,7 +75,7 @@ impl ShareConfig {
             writable: true,
             bind: SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), port),
             share_name,
-            tls: TlsIdentity::generate()?,
+            tls,
             leases: Arc::new(LeaseTable::new()),
             range_locks: Arc::new(RangeLockTable::new()),
             sessions: Arc::new(SessionTable::new()),
@@ -228,7 +230,9 @@ where
                     &mut stream,
                     hello.id,
                     ErrorCode::UnsupportedVersion,
-                    "协议版本不匹配",
+                    &format!(
+                        "协议版本不匹配：共享端协议 {PROTOCOL_VERSION}，当前设备协议 {version}，请将两端升级到同一版本"
+                    ),
                 )
                 .await?;
                 return Ok(());

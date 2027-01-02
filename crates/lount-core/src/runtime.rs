@@ -5,14 +5,33 @@ use tracing::warn;
 
 use crate::error::Result;
 use crate::invite::Invite;
-use crate::net::local_ipv4_addrs;
+use crate::net::{local_ipv4_infos, LocalAddrClass};
 use crate::server::{serve_on, ShareConfig};
 use crate::session::AccessSession;
 use crate::wan::WanShare;
 
+/// 共享码类型，便于界面按网卡用途分组展示。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InviteKind {
+    Wan,
+    Overlay,
+    Lan,
+    Virtual,
+    Local,
+}
+
+/// 一条共享码及其对应的网卡信息。
+#[derive(Clone, Debug)]
+pub struct ShareInvite {
+    pub code: String,
+    pub kind: InviteKind,
+    pub interface: String,
+}
+
 /// 一次正在进行的共享。同时提供局域网 TCP 和加密跨网通道。
 pub struct ShareRuntime {
     invites: Vec<String>,
+    invite_details: Vec<ShareInvite>,
     tcp_addr: SocketAddr,
     tcp_task: tokio::task::JoinHandle<Result<()>>,
     wan: Option<WanShare>,
@@ -34,7 +53,7 @@ impl ShareRuntime {
             }
         };
 
-        let invites = build_invites(
+        let (invites, invite_details) = build_invites(
             wan.as_ref().map(|item| item.ticket.as_str()),
             tcp_addr.port(),
             &token,
@@ -42,6 +61,7 @@ impl ShareRuntime {
         );
         Ok(Self {
             invites,
+            invite_details,
             tcp_addr,
             tcp_task,
             wan,
@@ -51,6 +71,11 @@ impl ShareRuntime {
 
     pub fn invites(&self) -> &[String] {
         &self.invites
+    }
+
+    /// 带类型和网卡名的共享码列表，顺序与 `invites()` 一致。
+    pub fn invite_details(&self) -> &[ShareInvite] {
+        &self.invite_details
     }
 
     pub fn tcp_addr(&self) -> SocketAddr {
@@ -85,13 +110,36 @@ impl ShareRuntime {
     }
 }
 
-fn build_invites(ticket: Option<&str>, port: u16, token: &str, fingerprint: &str) -> Vec<String> {
+fn build_invites(
+    ticket: Option<&str>,
+    port: u16,
+    token: &str,
+    fingerprint: &str,
+) -> (Vec<String>, Vec<ShareInvite>) {
     let mut invites = Vec::new();
+    let mut details = Vec::new();
     if let Some(ticket) = ticket {
-        invites.push(Invite::wan(ticket, token).encode());
+        let code = Invite::wan(ticket, token).encode();
+        invites.push(code.clone());
+        details.push(ShareInvite {
+            code,
+            kind: InviteKind::Wan,
+            interface: String::new(),
+        });
     }
-    for ip in local_ipv4_addrs() {
-        invites.push(Invite::tcp(SocketAddr::from((ip, port)), token, fingerprint).encode());
+    for info in local_ipv4_infos() {
+        let code = Invite::tcp(SocketAddr::from((info.ip, port)), token, fingerprint).encode();
+        invites.push(code.clone());
+        details.push(ShareInvite {
+            code,
+            kind: match info.class {
+                LocalAddrClass::Overlay => InviteKind::Overlay,
+                LocalAddrClass::Lan => InviteKind::Lan,
+                LocalAddrClass::Virtual => InviteKind::Virtual,
+                LocalAddrClass::Loopback => InviteKind::Local,
+            },
+            interface: info.name,
+        });
     }
-    invites
+    (invites, details)
 }

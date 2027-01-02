@@ -164,6 +164,21 @@ lount share ./demo-share
 lount share ./demo-share --read-only
 ```
 
+### 在 Linux 服务器上常驻共享
+
+服务器没有桌面环境时，用 `service` 子命令把共享装成 systemd 服务：
+
+```bash
+sudo lount service install /srv/share
+```
+
+- 默认以 root 运行时安装为系统服务，普通用户安装为当前用户服务；也可以用 `--user` / `--system` 指定，另有 `--port`、`--read-only`、`--name` 可选。
+- 命令会自动生成固定令牌保存在 `/etc/lount/lount-share.token`（用户服务是 `~/.config/lount/lount-share.token`，权限 600）；配合共享目录 `.lount-meta` 里保存的证书身份，重启服务后局域网共享码保持不变。
+- 查看共享码和日志：`journalctl -u lount-share -n 50 --no-pager`（持续跟踪加 `-f`）。同一网络共享码会标注网卡类型（例如 Tailscale、局域网、本机），复制 Tailscale 或局域网对应的那一行即可。
+- 查看状态：`lount service status`；停止并移除：`sudo lount service uninstall`（用户服务加 `--user`）。
+- 用户服务如果要在注销后继续运行，执行 `loginctl enable-linger <用户名>`；在无桌面的 SSH / `su` 会话里安装用户服务，还需用户总线可用（先执行 `loginctl enable-linger <用户名>` 并 `export XDG_RUNTIME_DIR=/run/user/$(id -u)`，否则会提示缺少用户级 systemd 总线）。普通用户只能共享自己有权限的目录，`~/.config/lount` 与共享目录 `.lount-meta` 均按当前用户身份读写；只读目录也能共享，只是重启后局域网共享码会变。
+- 其他设备连接时需要在防火墙放行 TCP 17420（或自定义的 `--port`）；跨网络建议配合 Tailscale 等组网工具。
+
 访问端先确认能连上：
 
 ```bash
@@ -407,6 +422,9 @@ export LOUNT_LANG=zh-CN
 | `lount share <目录>` | 共享文件夹，并打印共享码 |
 | `lount share <目录> --port 17420` | 指定局域网端口 |
 | `lount share <目录> --read-only` | 只读共享，对方只能查看，不能修改 |
+| `lount share <目录> --token-file <文件>` | 从文件读取固定共享码令牌（服务模式使用） |
+| `lount service install <目录>` | 安装并启动常驻共享服务（Linux systemd） |
+| `lount service status` / `uninstall` | 查看 / 停止并移除共享服务 |
 | `lount mount <共享码> [位置]` | Windows 挂到盘符，Linux / macOS 挂到目录 |
 | `lount ls <共享码> [路径]` | 列目录 |
 | `lount stat <共享码> <路径>` | 查看文件信息 |

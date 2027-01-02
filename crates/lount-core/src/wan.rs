@@ -12,7 +12,7 @@ use iroh::Endpoint;
 use iroh_tickets::endpoint::EndpointTicket;
 use iroh_tickets::Ticket;
 use tokio::sync::OnceCell;
-use tracing::{info, warn};
+use tracing::{debug, info, warn};
 
 use crate::error::{CoreError, Result};
 use crate::server::{handle_client, ShareConfig};
@@ -75,8 +75,10 @@ async fn accept_loop(endpoint: Endpoint, config: Arc<ShareConfig>) {
         tokio::spawn(async move {
             let conn = match incoming.await {
                 Ok(conn) => conn,
+                // 公网 UDP 端口经常收到扫描或使用旧共享码的连接，QUIC/TLS 握手
+                // 会在进入共享令牌校验前失败；这类噪声降到 debug，避免刷屏。
                 Err(err) => {
-                    warn!("跨网连接握手失败: {err}");
+                    debug!("跨网连接握手失败: {err}");
                     return;
                 }
             };
