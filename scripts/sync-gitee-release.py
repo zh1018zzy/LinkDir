@@ -27,6 +27,7 @@ import os
 import pathlib
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -170,6 +171,29 @@ def upload_attachment(token: str, owner: str, repo: str, release_id: int, path: 
             if attempt < UPLOAD_ATTEMPTS:
                 log(f"  [重试 {attempt}/{UPLOAD_ATTEMPTS}] {name}: {exc}")
                 time.sleep(3)
+    # urllib 在部分跨境链路上会卡在 TCP 写窗口；改用 curl 的分块 multipart 再试一次。
+    if shutil.which("curl"):
+        url = f"{GITEE_API}/repos/{owner}/{repo}/releases/{release_id}/attach_files"
+        query = f"{url}?access_token={urllib.parse.quote(token)}"
+        cmd = [
+            "curl", "-sS", "--fail",
+            "--connect-timeout", "20", "--max-time", str(UPLOAD_TIMEOUT),
+            "-F", f"file=@{path};type={ctype};filename={name}",
+            query,
+        ]
+        try:
+            proc = subprocess.run(cmd, capture_output=True, text=True,
+                                  timeout=UPLOAD_TIMEOUT + 30, check=False)
+            if proc.returncode == 0 and proc.stdout.strip():
+                result = json.loads(proc.stdout)
+                if isinstance(result, dict) and result.get("message"):
+                    raise SyncError(f"上传 {name} 被拒绝: {result['message']}")
+                return
+            log(f"  [curl 回退失败] {name}: {proc.stderr.strip()[:300] or proc.returncode}")
+        except SyncError:
+            raise
+        except Exception as exc:
+            log(f"  [curl 回退失败] {name}: {exc}")
     raise SyncError(f"上传 {name} 失败: {last_error}") from None
 
 
