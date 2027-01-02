@@ -384,10 +384,20 @@ mod tests {
             (path, task)
         }
 
+        /// 超长命令会被服务端在 4096 字节处截断并关闭连接；部分平台（macOS）
+        /// 会在客户端写完前就返回 BrokenPipe，测试里视为预期行为。
+        async fn write_ignoring_broken_pipe(stream: &mut UnixStream, bytes: &[u8]) {
+            match stream.write_all(bytes).await {
+                Ok(()) => {}
+                Err(err) if err.kind() == std::io::ErrorKind::BrokenPipe => {}
+                Err(err) => panic!("unexpected write error: {err}"),
+            }
+        }
+
         async fn send_raw(path: &Path, bytes: &[u8]) -> Vec<u8> {
             let mut stream = UnixStream::connect(path).await.unwrap();
             if !bytes.is_empty() {
-                stream.write_all(bytes).await.unwrap();
+                write_ignoring_broken_pipe(&mut stream, bytes).await;
             }
             let mut out = Vec::new();
             let _ = stream.read_to_end(&mut out).await;
@@ -397,9 +407,9 @@ mod tests {
         async fn send_closed(path: &Path, bytes: &[u8]) -> Vec<u8> {
             let mut stream = UnixStream::connect(path).await.unwrap();
             if !bytes.is_empty() {
-                stream.write_all(bytes).await.unwrap();
+                write_ignoring_broken_pipe(&mut stream, bytes).await;
             }
-            stream.shutdown().await.unwrap();
+            let _ = stream.shutdown().await;
             let mut out = Vec::new();
             let _ = stream.read_to_end(&mut out).await;
             out
